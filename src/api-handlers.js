@@ -260,6 +260,31 @@ export async function handleGetModels(env, request = null) {
   }
 }
 
+export async function handleGetModelsDetailsAdmin(env, forceRefresh = false) {
+  try {
+    const pools = await getAllPools(env);
+    const allGeminiKeys = [];
+    for (const pool of pools) {
+      if (pool.enabled && Array.isArray(pool.geminiKeys)) {
+        allGeminiKeys.push(...pool.geminiKeys.filter(k => k.enabled).map(k => k.key));
+      }
+    }
+    const models = await getGeminiModelsFromPool(allGeminiKeys, forceRefresh);
+    return jsonResponse({
+      success: true,
+      models,
+      cache: getModelCacheStatus(),
+    });
+  } catch (error) {
+    Logger.error('获取模型详情失败:', error);
+    return errorResponse(
+      "获取模型详情失败: " + error.message,
+      ERROR_TYPES.SERVER_ERROR,
+      HTTP_STATUS.INTERNAL_ERROR
+    );
+  }
+}
+
 export async function routeApiRequest(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;

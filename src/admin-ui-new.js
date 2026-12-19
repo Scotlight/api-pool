@@ -794,8 +794,8 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
         </a>
       </div>
       <nav class="topbar-nav" aria-label="主导航">
+        <a href="/admin/models" class="nav-link hide-xs">模型列表</a>
         <a href="/health" class="nav-link hide-xs" target="_blank">健康检查</a>
-        <a href="/v1/models" class="nav-link hide-xs" target="_blank">模型列表</a>
         <button type="button" class="nav-link nav-icon-btn" id="themeToggle" aria-label="切换主题">${ICONS.moon}</button>
         <button type="button" class="nav-link" id="logoutBtn">${ICONS.logout}<span class="hide-xs">退出</span></button>
       </nav>
@@ -898,8 +898,9 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
     <footer class="footer-links">
       <span>Gemini Pool v4.0 · Cloudflare Workers + D1</span>
       <div class="footer-links-group">
+        <a href="/admin/models">模型列表</a>
         <a href="/api/pools" target="_blank">Pools JSON ${ICONS.external}</a>
-        <a href="/v1/models" target="_blank">Models ${ICONS.external}</a>
+        <a href="/v1/models" target="_blank">Models JSON ${ICONS.external}</a>
         <a href="/health" target="_blank">Health ${ICONS.external}</a>
       </div>
     </footer>

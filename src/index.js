@@ -26,7 +26,8 @@ import {
 import { generateLoginHTML, generateDashboardHTML } from './admin-ui-new.js';
 import { generateCreatePoolHTML } from './pool-create-ui.js';
 import { generatePoolDetailHTML } from './pool-detail-ui.js';
-import { routeApiRequest, handleGetModels } from './api-handlers.js';
+import { generateModelsHTML } from './models-ui.js';
+import { routeApiRequest, handleGetModels, handleGetModelsDetailsAdmin } from './api-handlers.js';
 import { getEnrichedPoolsDashboard } from './pool-manager.js';
 import { getModelCacheStatus } from './model-fetcher.js';
 
@@ -121,6 +122,21 @@ export default {
           return redirectToLogin();
         }
         return htmlResponse(generateCreatePoolHTML());
+      }
+
+      if (path === "/admin/models" && method === "GET") {
+        if (!(await verifyAdminRequest(env, request))) {
+          return redirectToLogin();
+        }
+        return htmlResponse(generateModelsHTML());
+      }
+
+      if (path === "/api/models/details" && method === "GET") {
+        if (!(await verifyAdminRequest(env, request))) {
+          return jsonResponse({ success: false, message: "未授权：请先登录" }, HTTP_STATUS.UNAUTHORIZED);
+        }
+        const forceRefresh = url.searchParams.get("refresh") === "1";
+        return await handleGetModelsDetailsAdmin(env, forceRefresh);
       }
 
       const poolDetailMatch = path.match(/^\/admin\/pools\/([^\/]+)$/);
