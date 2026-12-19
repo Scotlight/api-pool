@@ -1,841 +1,804 @@
-// ==================== 单个池详情 UI 模块 ====================
-// 提供单个池的详细管理界面：实时指标、冷却详情与倒计时、PT 零点重置、双协议接入示例、Key 批量管理
+// ==================== 单个池详情 UI ====================
+// Precision Console 风格：高密度 Key 状态表、状态筛选标签、实时倒计时、双协议接入示例
 
 import { escapeJsString } from './utils.js';
+import {
+  BRAND_MARK_SVG,
+  ICONS,
+  THEME_INIT_SCRIPT,
+  BASE_CSS,
+  THEME_TOGGLE_JS,
+} from './ui-theme.js';
 
-/**
- * 生成单个池详情页面 HTML
- * @param {string} poolId - 池 ID（从 URL 获取）
- * @returns {string} HTML 字符串
- */
 export function generatePoolDetailHTML(poolId) {
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>池详情 - 多池管理系统</title>
+  <title>池详情 · Gemini Pool</title>
+  ${THEME_INIT_SCRIPT}
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #f4f6fb;
-      color: #1f2937;
-      min-height: 100vh;
-      padding: 20px;
-    }
-    .container {
-      max-width: 1180px;
-      margin: 0 auto;
-    }
-    .top-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-      margin-bottom: 18px;
-    }
-    .top-bar-left, .top-bar-right {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    .back-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 9px 16px;
-      background: #ffffff;
-      color: #667eea;
-      border: 1px solid #e5e7eb;
-      text-decoration: none;
-      border-radius: 10px;
-      font-weight: 600;
-      font-size: 0.9rem;
-      transition: all 0.2s;
-      cursor: pointer;
-    }
-    .back-btn:hover {
-      background: #eef2ff;
-      border-color: #c7d2fe;
-    }
-    .stats-dashboard {
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      border-radius: 16px;
-      padding: 24px;
-      margin-bottom: 20px;
-      color: white;
-      box-shadow: 0 10px 24px rgba(102, 126, 234, 0.3);
-    }
-    .dashboard-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-      margin-bottom: 18px;
-    }
-    .dashboard-title {
-      font-size: 1.35rem;
-      font-weight: 700;
-    }
-    .reset-pill {
-      background: rgba(255, 255, 255, 0.18);
-      border: 1px solid rgba(255, 255, 255, 0.3);
-      border-radius: 10px;
-      padding: 8px 14px;
-      font-size: 0.84rem;
-      backdrop-filter: blur(8px);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    .reset-pill strong {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.92rem;
-    }
-    .metrics-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-    .metric-card {
-      background: rgba(255, 255, 255, 0.16);
-      backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      border-radius: 12px;
-      padding: 14px;
-      text-align: center;
-    }
-    .metric-label {
-      font-size: 0.8rem;
-      opacity: 0.9;
-      margin-bottom: 6px;
-    }
-    .metric-value {
-      font-size: 1.75rem;
-      font-weight: 800;
-      font-feature-settings: "tnum";
-      line-height: 1.1;
-    }
-    .metric-unit {
-      font-size: 0.72rem;
-      opacity: 0.85;
-      margin-top: 4px;
-    }
-    .status-breakdown-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      padding-top: 14px;
-      border-top: 1px solid rgba(255, 255, 255, 0.25);
-      align-items: center;
-    }
-    .sb-chip {
-      padding: 5px 12px;
-      border-radius: 999px;
-      font-size: 0.82rem;
-      font-weight: 700;
-      background: rgba(255, 255, 255, 0.2);
-    }
-    .sb-healthy { background: rgba(16, 185, 129, 0.35); }
-    .sb-short { background: rgba(245, 158, 11, 0.4); }
-    .sb-daily { background: rgba(239, 68, 68, 0.42); }
-    .sb-auth { background: rgba(127, 29, 29, 0.55); }
-    .sb-disabled { background: rgba(107, 114, 128, 0.45); }
+    ${BASE_CSS}
 
-    .card {
-      background: #ffffff;
-      border: 1px solid #e5e7eb;
-      border-radius: 14px;
-      padding: 22px;
-      margin-bottom: 20px;
-      box-shadow: 0 2px 8px rgba(17, 24, 39, 0.06);
-    }
-    .pool-header-row {
+    .page-head {
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    .title-line {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .page-title {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+    }
+    .pool-state {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .pool-sub-meta {
+      display: flex;
+      align-items: center;
       gap: 12px;
       flex-wrap: wrap;
-      margin-bottom: 12px;
+      margin-top: 6px;
+      font-size: 13px;
+      color: var(--ink-muted);
     }
-    .pool-name {
-      font-size: 1.65rem;
-      font-weight: 800;
-      color: #1f2937;
-      margin-bottom: 4px;
+    .reset-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
-    .pool-id {
-      font-size: 0.84rem;
-      color: #6b7280;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    .reset-timer {
+      color: var(--ink);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      padding: 1px 7px;
+      border-radius: 5px;
     }
-    .pool-status {
-      display: inline-block;
-      padding: 6px 14px;
-      border-radius: 999px;
-      font-size: 0.85rem;
-      font-weight: 700;
+    .head-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
-    .status-enabled { background: #d1fae5; color: #065f46; }
-    .status-disabled { background: #fee2e2; color: #991b1b; }
-    .pool-description {
-      color: #4b5563;
-      margin-bottom: 14px;
-      padding: 10px 12px;
-      background: #f9fafb;
-      border-radius: 8px;
-      font-size: 0.92rem;
-    }
-    .auth-key-section {
-      background: #f9fafb;
-      border: 1px solid #e5e7eb;
-      padding: 14px;
-      border-radius: 10px;
+
+    /* 指标条 */
+    .metrics-strip {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
       margin-bottom: 16px;
+      overflow: hidden;
     }
-    .auth-key-label {
+    .metric-cell {
+      padding: 14px 14px;
+      border-right: 1px solid var(--border);
+      min-width: 0;
+    }
+    .metric-cell:last-child { border-right: none; }
+    .metric-name {
+      font-size: 13px;
+      color: var(--ink-muted);
+      margin-bottom: 4px;
+      white-space: nowrap;
+    }
+    .metric-num {
+      font-size: 18px;
       font-weight: 700;
-      font-size: 0.84rem;
-      color: #4b5563;
-      margin-bottom: 8px;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      line-height: 1.2;
     }
-    .auth-key-value {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.95rem;
-      color: #4338ca;
-      padding: 10px 12px;
-      background: #ffffff;
-      border: 1px solid #e5e7eb;
-      border-radius: 8px;
+    .metric-num.warn { color: var(--warn); }
+    .metric-num.danger { color: var(--danger); }
+
+    /* 健康比例条行 */
+    .health-strip {
+      padding: 14px 18px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .health-bar-wrap { flex: 1; min-width: 200px; }
+    .health-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+    .lg-item { display: inline-flex; align-items: center; gap: 6px; }
+    .lg-item strong { color: var(--ink); font-weight: 600; }
+
+    /* 双栏设置 + 接入示例 */
+    .overview-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .card-pad { padding: 18px 20px; }
+    .card-title-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 10px;
-      word-break: break-all;
+      margin-bottom: 12px;
       flex-wrap: wrap;
     }
-    .actions-bar {
+    .card-title {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .auth-row {
       display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      margin-bottom: 12px;
     }
-
-    /* 接入示例卡片 */
-    .snippet-tabs {
+    .auth-row code {
+      font-size: 13px;
+      color: var(--ink);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pool-desc {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      margin-bottom: 12px;
+    }
+    .sub-actions {
       display: flex;
       gap: 8px;
-      margin: 12px 0;
       flex-wrap: wrap;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
     }
-    .tab-btn {
-      padding: 7px 14px;
-      border: 1.5px solid #e5e7eb;
-      background: #f9fafb;
-      color: #374151;
-      border-radius: 8px;
+
+    /* 模型白名单 */
+    .models-section { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+    .models-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .model-item {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--ink-secondary);
+    }
+    .model-editor { margin-top: 10px; display: none; }
+    .model-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+      gap: 6px;
+      max-height: 220px;
+      overflow-y: auto;
+      padding: 8px;
+      margin: 8px 0 10px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+    .model-opt {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 5px;
+      font-size: 13px;
       cursor: pointer;
-      font-weight: 600;
-      font-size: 0.85rem;
-      transition: all 0.15s;
+      color: var(--ink);
     }
-    .tab-btn.active {
-      background: #667eea;
-      color: #fff;
-      border-color: #667eea;
+    .model-opt:hover { background: var(--surface); }
+    .model-opt input { accent-color: var(--accent); cursor: pointer; }
+    .model-opt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Segmented toggle（接入示例与筛选） */
+    .segmented {
+      display: inline-flex;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 2px;
+      gap: 2px;
     }
+    .seg-btn {
+      height: 26px;
+      padding: 0 10px;
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      border-radius: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s var(--ease), color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+    }
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* 终端风格代码块 */
     .snippet-panel { display: none; }
     .snippet-panel.active { display: block; }
-    .code-block-wrap {
-      position: relative;
-      margin-top: 8px;
+    .code-shell {
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      margin-bottom: 10px;
     }
-    .code-block {
-      background: #0f172a;
-      color: #e2e8f0;
-      padding: 14px 16px;
-      padding-right: 76px;
-      border-radius: 10px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.82rem;
+    .code-shell:last-child { margin-bottom: 0; }
+    .code-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      background: var(--code-bar);
+      color: #9ca3af;
+      font-size: 13px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .code-copy {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: transparent;
+      color: #d1d5db;
+      border: none;
+      font-family: inherit;
+      font-size: 13px;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .code-copy:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+    .code-body {
+      background: var(--code-bg);
+      color: var(--code-ink);
+      padding: 12px 14px;
+      font-family: var(--font-mono);
+      font-size: 13px;
       line-height: 1.55;
       overflow-x: auto;
       white-space: pre;
     }
-    .code-copy-btn {
-      position: absolute;
-      top: 10px;
-      right: 10px;
-      background: rgba(255, 255, 255, 0.14);
-      color: #fff;
-      border: 1px solid rgba(255, 255, 255, 0.25);
-      border-radius: 6px;
-      padding: 4px 10px;
-      font-size: 0.76rem;
-      font-weight: 600;
-      cursor: pointer;
+
+    /* Keys 区域与高密度列表 */
+    .keys-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
     }
-    .code-copy-btn:hover { background: rgba(255, 255, 255, 0.24); }
-    .snippet-caption {
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: #4b5563;
-      margin-top: 12px;
+    .keys-toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .drawer-panel {
+      display: none;
+      padding: 18px 20px;
+      margin-bottom: 12px;
+    }
+    .drawer-panel.open { display: block; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 90px auto;
+      gap: 10px;
+      align-items: end;
+    }
+    .field-label {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      margin-bottom: 5px;
     }
 
-    /* 通用按钮 */
-    .btn {
-      padding: 9px 16px;
-      border: none;
-      border-radius: 8px;
+    /* 上下文批量操作栏 */
+    .batch-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-sm);
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .batch-bar.open { display: flex; }
+    .batch-left, .batch-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* 表格 */
+    .keys-table-panel { overflow: hidden; }
+    .keys-head {
+      display: grid;
+      grid-template-columns: 32px minmax(200px, 1.8fr) 64px minmax(140px, 1fr) minmax(190px, 1.2fr) 150px;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+    .key-row {
+      border-bottom: 1px solid var(--border);
+      transition: background-color 0.12s var(--ease);
+    }
+    .key-row:last-child { border-bottom: none; }
+    .key-row:hover { background: var(--surface-hover); }
+    .key-row.selected { background: var(--accent-soft); }
+    .key-row.st-disabled { opacity: 0.65; }
+    .key-row-grid {
+      display: grid;
+      grid-template-columns: 32px minmax(200px, 1.8fr) 64px minmax(140px, 1fr) minmax(190px, 1.2fr) 150px;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+    }
+    .key-checkbox {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
       cursor: pointer;
-      font-size: 0.88rem;
+    }
+    .key-cell-main { min-width: 0; }
+    .key-name-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 2px;
+    }
+    .key-name {
       font-weight: 600;
-      transition: all 0.15s;
-      text-decoration: none;
+      font-size: 14px;
+      color: var(--ink);
+    }
+    .key-val-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .key-val-line code {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .copy-inline {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      white-space: nowrap;
-    }
-    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-    .btn-primary { background: #667eea; color: white; }
-    .btn-primary:hover { background: #5568d3; }
-    .btn-success { background: #10b981; color: white; }
-    .btn-success:hover { background: #059669; }
-    .btn-warning { background: #f59e0b; color: white; }
-    .btn-warning:hover { background: #d97706; }
-    .btn-danger { background: #ef4444; color: white; }
-    .btn-danger:hover { background: #dc2626; }
-    .btn-secondary { background: #e5e7eb; color: #374151; }
-    .btn-secondary:hover { background: #d1d5db; }
-    .btn-small { padding: 5px 11px; font-size: 0.78rem; }
-
-    .section-title {
-      font-size: 1.25rem;
-      font-weight: 800;
-      color: #1f2937;
-      margin: 24px 0 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    /* 工具栏 */
-    .batch-actions-bar {
-      background: #ffffff;
-      border: 1px solid #e5e7eb;
-      border-radius: 12px;
-      padding: 12px 16px;
-      margin-bottom: 14px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-      box-shadow: 0 2px 6px rgba(17, 24, 39, 0.05);
-    }
-    .toolbar-group {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    /* Key 卡片 */
-    .keys-container {
-      display: grid;
-      gap: 12px;
-    }
-    .key-card {
-      background: #ffffff;
-      border: 1px solid #e5e7eb;
-      border-left: 4px solid #10b981;
-      border-radius: 12px;
-      padding: 15px 16px;
-      box-shadow: 0 2px 6px rgba(17, 24, 39, 0.05);
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-      transition: box-shadow 0.15s, border-color 0.15s;
-    }
-    .key-card:hover { box-shadow: 0 4px 12px rgba(17, 24, 39, 0.09); }
-    .key-card.st-healthy { border-left-color: #10b981; }
-    .key-card.st-short_cooldown { border-left-color: #f59e0b; background: #fffbeb; }
-    .key-card.st-daily_exhausted { border-left-color: #ef4444; background: #fef2f2; }
-    .key-card.st-auth_error { border-left-color: #991b1b; background: #fef2f2; }
-    .key-card.st-disabled { border-left-color: #9ca3af; background: #f9fafb; opacity: 0.78; }
-    .key-card.selected { border-color: #667eea; box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.25); }
-
-    .key-checkbox {
-      width: 18px;
-      height: 18px;
-      margin-top: 3px;
+      width: 22px;
+      height: 22px;
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      border-radius: 4px;
       cursor: pointer;
-      accent-color: #667eea;
       flex-shrink: 0;
     }
-    .key-info {
-      flex: 1;
-      min-width: 0;
-    }
-    .key-top-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-bottom: 6px;
-    }
-    .key-name {
-      font-weight: 700;
-      font-size: 0.92rem;
-      color: #1f2937;
-    }
-    .key-id-tag {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.74rem;
-      color: #6b7280;
-      background: #f3f4f6;
-      padding: 2px 6px;
-      border-radius: 5px;
-    }
-    .key-value {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.9rem;
-      color: #374151;
-      word-break: break-all;
-      margin-bottom: 8px;
-    }
-    .key-status-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 3px 9px;
-      border-radius: 999px;
-      font-size: 0.76rem;
-      font-weight: 700;
-    }
-    .badge-healthy { background: #d1fae5; color: #065f46; }
-    .badge-short_cooldown { background: #fef3c7; color: #92400e; }
-    .badge-daily_exhausted { background: #fee2e2; color: #b91c1c; }
-    .badge-auth_error { background: #fecaca; color: #7f1d1d; }
-    .badge-disabled { background: #e5e7eb; color: #374151; }
-
-    .key-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      font-size: 0.8rem;
-      color: #4b5563;
-      margin-bottom: 6px;
-    }
-    .key-stats {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      font-size: 0.79rem;
-      color: #4b5563;
-      padding-top: 6px;
-      border-top: 1px dashed #e5e7eb;
-    }
-    .key-stats strong { color: #111827; }
-    .cooldown-detail-box {
-      margin-top: 8px;
-      padding: 8px 10px;
-      background: rgba(255, 255, 255, 0.75);
-      border: 1px solid rgba(0, 0, 0, 0.08);
-      border-radius: 8px;
-      font-size: 0.78rem;
-      display: grid;
-      gap: 4px;
-    }
-    .cd-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-    }
-    .cd-model {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-weight: 700;
-      color: #b45309;
-    }
-    .cd-countdown {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      color: #dc2626;
-      font-weight: 600;
-    }
-    .last-error-line {
-      margin-top: 6px;
-      font-size: 0.76rem;
-      color: #b91c1c;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 100%;
-    }
-    .key-actions {
+    .copy-inline:hover { background: var(--surface-subtle); color: var(--ink); }
+    .key-weight { font-size: 13px; color: var(--ink-secondary); }
+    .status-cell {
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      flex-shrink: 0;
+      gap: 2px;
+      font-size: 13px;
     }
-    @media (max-width: 680px) {
-      .key-card { flex-direction: column; }
-      .key-actions { flex-direction: row; flex-wrap: wrap; width: 100%; }
+    .status-top {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .status-timer {
+      font-size: 13px;
+      color: var(--ink-muted);
+      padding-left: 13px;
+    }
+    .stats-cell {
+      display: grid;
+      grid-template-columns: repeat(2, auto);
+      gap: 2px 14px;
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+    .stats-cell strong { color: var(--ink); font-weight: 600; }
+    .row-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px;
     }
 
-    /* 表单 */
-    .form-group { margin-bottom: 14px; }
-    .form-label {
-      display: block;
-      margin-bottom: 6px;
-      font-weight: 600;
-      font-size: 0.88rem;
-      color: #374151;
-    }
-    .form-input {
-      width: 100%;
-      padding: 10px 12px;
-      border: 1.5px solid #d1d5db;
-      border-radius: 8px;
-      font-size: 13.5px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-    .form-input:focus {
-      outline: none;
-      border-color: #667eea;
-      box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.14);
-    }
-    .form-row {
+    /* 冷却详情折叠条（仅存在冷却或错误时渲染） */
+    .cd-subrow {
+      padding: 0 16px 12px 60px;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 12px;
+      gap: 4px;
     }
-    .model-tag {
-      background: #eef2ff;
-      color: #4338ca;
-      border: 1px solid #c7d2fe;
-      padding: 5px 11px;
-      border-radius: 999px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    .cd-line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      padding: 6px 10px;
+      background: var(--surface-subtle);
+      border-radius: 6px;
+      color: var(--ink-secondary);
     }
-    .loading {
+    .cd-model { font-family: var(--font-mono); color: var(--ink); font-weight: 500; }
+    .cd-err {
+      color: var(--danger);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 420px;
+    }
+
+    .txt-ok { color: var(--ok); }
+    .txt-warn { color: var(--warn); }
+    .txt-danger { color: var(--danger); }
+    .txt-auth { color: var(--auth-err); }
+    .txt-off { color: var(--off); }
+
+    .loading-state {
+      padding: 80px 20px;
       text-align: center;
-      color: #667eea;
-      font-size: 1.1rem;
-      font-weight: 600;
-      padding: 60px 20px;
+      color: var(--ink-secondary);
     }
-    .error {
-      background: #fee2e2;
-      color: #991b1b;
-      border: 1px solid #fecaca;
-      padding: 16px;
-      border-radius: 10px;
-      margin: 20px 0;
+    .error-state {
+      display: none;
+      padding: 16px 18px;
+      background: var(--danger-soft);
+      color: var(--danger);
+      border: 1px solid rgba(239, 68, 68, 0.25);
+      border-radius: var(--radius);
+      margin-top: 16px;
     }
-    .toast {
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      background: #1f2937;
-      color: #fff;
-      padding: 11px 18px;
-      border-radius: 10px;
-      font-size: 0.88rem;
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
-      opacity: 0;
-      transform: translateY(10px);
-      transition: all 0.25s;
-      pointer-events: none;
-      z-index: 9999;
+    .empty-keys {
+      padding: 36px 20px;
+      text-align: center;
+      color: var(--ink-muted);
+      font-size: 14px;
     }
-    .toast.show { opacity: 1; transform: translateY(0); }
-    .toast.success { background: #059669; }
-    .toast.error { background: #dc2626; }
+
+    @media (max-width: 1040px) {
+      .metrics-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .metric-cell:nth-child(4) { border-right: none; }
+      .metric-cell:nth-child(-n+4) { border-bottom: 1px solid var(--border); }
+      .overview-grid { grid-template-columns: 1fr; }
+      .keys-head { display: none; }
+      .key-row-grid { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; }
+      .key-weight, .stats-cell { grid-column: 2 / -1; }
+      .stats-cell { grid-template-columns: repeat(3, auto); }
+      .status-cell { grid-column: 3; grid-row: 1; align-items: flex-end; }
+      .status-timer { padding-left: 0; }
+      .row-actions { grid-column: 2 / -1; justify-content: flex-start; }
+      .cd-subrow { padding-left: 16px; }
+      .form-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      .metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .metric-cell { border-right: none !important; border-bottom: 1px solid var(--border); }
+      .metric-cell:nth-child(odd) { border-right: 1px solid var(--border) !important; }
+      .metric-cell:nth-last-child(-n+2) { border-bottom: none; }
+      .topbar-inner { padding: 0 14px; }
+      .container { padding: 20px 14px 48px; }
+      .hide-xs { display: none; }
+    }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="top-bar">
-      <div class="top-bar-left">
-        <a href="/admin" class="back-btn">← 返回 Dashboard</a>
-        <a href="/health" class="back-btn" target="_blank">💓 健康检查</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <a href="/admin" class="brand">
+          <span class="brand-icon">${BRAND_MARK_SVG}</span>
+          <span>Gemini Pool</span>
+        </a>
+        <span class="crumb-sep">${ICONS.chevronRight}</span>
+        <span class="crumb-current" id="crumbName">池详情</span>
       </div>
-      <div class="top-bar-right">
-        <button type="button" class="back-btn" id="refreshStatusBtn">🔄 刷新状态</button>
-      </div>
+      <nav class="topbar-nav">
+        <a href="/admin" class="nav-link">${ICONS.arrowLeft}<span class="hide-xs">概览</span></a>
+        <button type="button" class="nav-link" id="refreshStatusBtn">${ICONS.refresh}<span class="hide-xs">刷新</span></button>
+        <button type="button" class="nav-link nav-icon-btn" id="themeToggle" aria-label="切换主题">${ICONS.moon}</button>
+      </nav>
     </div>
+  </header>
 
-    <div id="loading" class="loading">⏳ 正在加载池详情...</div>
-    <div id="error" class="error" style="display: none;"></div>
+  <main class="container">
+    <div id="loading" class="loading-state">正在加载池数据...</div>
+    <div id="error" class="error-state" role="alert"></div>
 
     <div id="pool-content" style="display: none;">
-      <!-- 实时统计仪表盘 -->
-      <div class="stats-dashboard">
-        <div class="dashboard-header">
-          <div class="dashboard-title">📊 实时监控与冷却状态</div>
-          <div class="reset-pill" id="resetInfoPill">
-            <span id="resetTimesText">下次 PT 零点重置: 计算中...</span>
-            <strong id="resetCountdown">--:--:--</strong>
+      <div class="page-head">
+        <div>
+          <div class="title-line">
+            <h1 class="page-title" id="poolName"></h1>
+            <span class="pool-state" id="poolStatus"></span>
+          </div>
+          <div class="pool-sub-meta">
+            <span class="mono" id="poolId"></span>
+            <span class="reset-inline">
+              ${ICONS.clock}
+              <span id="resetTimesText">下次重置计算中</span>
+              <span class="reset-timer" id="resetCountdown">--:--:--</span>
+            </span>
           </div>
         </div>
-
-        <div class="metrics-grid">
-          <div class="metric-card">
-            <div class="metric-label">RPM</div>
-            <div class="metric-value" id="rpm">0</div>
-            <div class="metric-unit">每分钟请求</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">RPD</div>
-            <div class="metric-value" id="rpd">0</div>
-            <div class="metric-unit">近 24h 请求</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">TPM</div>
-            <div class="metric-value" id="tpm">0</div>
-            <div class="metric-unit">每分钟令牌</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">TPD</div>
-            <div class="metric-value" id="tpd">0</div>
-            <div class="metric-unit">近 24h 令牌</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">总令牌数</div>
-            <div class="metric-value" id="totalTokens">0</div>
-            <div class="metric-unit">累计 Tokens</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">成功率</div>
-            <div class="metric-value" id="successRate">100.0%</div>
-            <div class="metric-unit" id="reqSummary">0 / 0</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">429 次数</div>
-            <div class="metric-value" id="error429Count">0</div>
-            <div class="metric-unit">限流 / 配额</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">5xx 次数</div>
-            <div class="metric-value" id="error5xxCount">0</div>
-            <div class="metric-unit">上游临时故障</div>
-          </div>
-        </div>
-
-        <div class="status-breakdown-bar" id="statusBreakdownBar">
-          <span class="sb-chip sb-healthy" id="sbHealthy">✓ 正常 0</span>
-          <span class="sb-chip sb-short" id="sbShort">⏳ 短冷却 0</span>
-          <span class="sb-chip sb-daily" id="sbDaily">🌙 今日耗尽 0</span>
-          <span class="sb-chip sb-auth" id="sbAuth">⛔ 鉴权错误 0</span>
-          <span class="sb-chip sb-disabled" id="sbDisabled">✗ 禁用 0</span>
+        <div class="head-actions">
+          <button type="button" class="btn btn-warn" id="clearPoolCooldownBtn">${ICONS.refresh}一键解除冷却</button>
+          <button type="button" class="btn btn-primary" id="openSingleAddBtn">${ICONS.plus}添加 Key</button>
         </div>
       </div>
 
-      <!-- 池基础信息 -->
-      <div class="card">
-        <div class="pool-header-row">
-          <div>
-            <div class="pool-name" id="poolName"></div>
-            <div class="pool-id" id="poolId"></div>
+      <!-- 指标条 -->
+      <section class="panel metrics-strip" aria-label="池指标">
+        <div class="metric-cell"><div class="metric-name">RPM</div><div class="metric-num tnum" id="rpm">0</div></div>
+        <div class="metric-cell"><div class="metric-name">RPD</div><div class="metric-num tnum" id="rpd">0</div></div>
+        <div class="metric-cell"><div class="metric-name">TPM</div><div class="metric-num tnum" id="tpm">0</div></div>
+        <div class="metric-cell"><div class="metric-name">TPD</div><div class="metric-num tnum" id="tpd">0</div></div>
+        <div class="metric-cell"><div class="metric-name">总令牌</div><div class="metric-num tnum" id="totalTokens">0</div></div>
+        <div class="metric-cell"><div class="metric-name">成功率</div><div class="metric-num tnum" id="successRate">100.0%</div></div>
+        <div class="metric-cell"><div class="metric-name">429</div><div class="metric-num tnum warn" id="error429Count">0</div></div>
+        <div class="metric-cell"><div class="metric-name">5xx</div><div class="metric-num tnum danger" id="error5xxCount">0</div></div>
+      </section>
+
+      <!-- 健康分布条 -->
+      <section class="panel health-strip" aria-label="Key 健康分布">
+        <div class="health-bar-wrap" id="healthBarWrap"></div>
+        <div class="health-legend">
+          <span class="lg-item"><i class="dot dot-healthy"></i>正常 <strong class="tnum" id="sbHealthy">0</strong></span>
+          <span class="lg-item"><i class="dot dot-short"></i>短冷却 <strong class="tnum" id="sbShort">0</strong></span>
+          <span class="lg-item"><i class="dot dot-daily"></i>今日耗尽 <strong class="tnum" id="sbDaily">0</strong></span>
+          <span class="lg-item"><i class="dot dot-auth"></i>鉴权异常 <strong class="tnum" id="sbAuth">0</strong></span>
+          <span class="lg-item"><i class="dot dot-disabled"></i>已禁用 <strong class="tnum" id="sbDisabled">0</strong></span>
+        </div>
+      </section>
+
+      <!-- 配置 + 接入示例 -->
+      <section class="overview-grid">
+        <div class="panel card-pad">
+          <div class="card-title-row">
+            <h2 class="card-title">凭证与访问限制</h2>
           </div>
-          <span class="pool-status" id="poolStatus"></span>
-        </div>
-        <div class="pool-description" id="poolDescription" style="display: none;"></div>
+          <p class="pool-desc" id="poolDescription" style="display: none;"></p>
 
-        <div class="auth-key-section">
-          <div class="auth-key-label">🔑 Pool Auth Key（调用凭证）</div>
-          <div class="auth-key-value">
-            <span id="authKey"></span>
-            <button type="button" class="btn btn-primary btn-small" id="copyAuthKeyBtn">📋 复制</button>
-          </div>
-        </div>
-
-        <div class="actions-bar">
-          <button type="button" class="btn btn-warning" id="clearPoolCooldownBtn">🔄 一键解除本池冷却</button>
-          <button type="button" class="btn btn-success" id="regenAuthKeyBtn">🔑 重新生成 Auth Key</button>
-          <button type="button" class="btn btn-danger" id="deletePoolBtn">🗑️ 删除此池</button>
-        </div>
-      </div>
-
-      <!-- 接入示例卡片 -->
-      <div class="card">
-        <h3 style="font-size: 1.1rem; margin-bottom: 4px;">🔌 接入示例（OpenAI 兼容 & 原生 Gemini 透传）</h3>
-        <p style="font-size: 0.84rem; color: #6b7280;">已自动填入当前域名与本池 Auth Key，可直接复制调用。</p>
-
-        <div class="snippet-tabs">
-          <button type="button" class="tab-btn active" data-tab="openai">OpenAI 兼容</button>
-          <button type="button" class="tab-btn" data-tab="gemini">原生 Gemini 透传</button>
-        </div>
-
-        <div class="snippet-panel active" id="panel-openai">
-          <div class="snippet-caption">POST /v1/chat/completions（Authorization: Bearer &lt;authKey&gt;）</div>
-          <div class="code-block-wrap">
-            <pre class="code-block" id="snippetOpenAI"></pre>
-            <button type="button" class="code-copy-btn" data-copy-target="snippetOpenAI">复制</button>
-          </div>
-        </div>
-
-        <div class="snippet-panel" id="panel-gemini">
-          <div class="snippet-caption">非流式 generateContent（x-goog-api-key: &lt;authKey&gt; 或 ?key=&lt;authKey&gt;）</div>
-          <div class="code-block-wrap">
-            <pre class="code-block" id="snippetGemini"></pre>
-            <button type="button" class="code-copy-btn" data-copy-target="snippetGemini">复制</button>
+          <div class="field-label">Pool Auth Key</div>
+          <div class="auth-row">
+            <code class="mono" id="authKey"></code>
+            <button type="button" class="btn btn-secondary btn-sm" id="copyAuthKeyBtn">${ICONS.copy}复制</button>
           </div>
 
-          <div class="snippet-caption">流式 streamGenerateContent?alt=sse</div>
-          <div class="code-block-wrap">
-            <pre class="code-block" id="snippetGeminiStream"></pre>
-            <button type="button" class="code-copy-btn" data-copy-target="snippetGeminiStream">复制</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- 允许的模型管理 -->
-      <div class="section-title">🤖 允许的模型管理</div>
-      <div class="card">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
-          <div>
-            <h3 style="font-size: 1rem; margin-bottom: 4px;">当前允许的模型</h3>
-            <p style="font-size: 0.84rem; color: #6b7280;">空列表表示允许所有模型</p>
-          </div>
-          <button type="button" class="btn btn-primary btn-small" id="toggleModelEditorBtn">✏️ 编辑模型</button>
-        </div>
-
-        <div id="currentModelsDisplay">
-          <div id="modelsList" style="display: flex; flex-wrap: wrap; gap: 8px;"></div>
-        </div>
-
-        <div id="modelEditor" style="display: none;">
-          <form id="updateModelsForm">
-            <div class="form-group">
-              <label class="form-label">勾选允许的模型（不勾选表示允许所有）</label>
-              <div id="modelCheckboxes" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; max-height: 360px; overflow-y: auto; padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 10px;"></div>
+          <div class="models-section">
+            <div class="card-title-row" style="margin-bottom: 4px;">
+              <span class="field-label" style="margin: 0;">允许的模型</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="toggleModelEditorBtn">编辑</button>
             </div>
-            <div style="display: flex; gap: 8px;">
-              <button type="submit" class="btn btn-primary">💾 保存</button>
-              <button type="button" class="btn btn-secondary" id="cancelModelEditBtn">取消</button>
+            <div id="currentModelsDisplay">
+              <div class="models-list" id="modelsList"></div>
+            </div>
+            <div class="model-editor" id="modelEditor">
+              <form id="updateModelsForm">
+                <input type="text" class="input" id="modelSearchInput" placeholder="搜索模型名称..." style="height: 32px; font-size: 13px;">
+                <div class="model-grid" id="modelCheckboxes"></div>
+                <div style="display: flex; gap: 8px;">
+                  <button type="submit" class="btn btn-primary btn-sm">保存</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="cancelModelEditBtn">取消</button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="sub-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="regenAuthKeyBtn">${ICONS.key}重新生成 Auth Key</button>
+            <button type="button" class="btn btn-danger btn-sm" id="deletePoolBtn">${ICONS.trash}删除此池</button>
+          </div>
+        </div>
+
+        <div class="panel card-pad">
+          <div class="card-title-row">
+            <h2 class="card-title">快速接入</h2>
+            <div class="segmented" role="tablist" aria-label="协议示例切换">
+              <button type="button" class="seg-btn active" role="tab" data-tab="openai">OpenAI 兼容</button>
+              <button type="button" class="seg-btn" role="tab" data-tab="gemini">原生 Gemini</button>
+            </div>
+          </div>
+
+          <div class="snippet-panel active" id="panel-openai">
+            <div class="code-shell">
+              <div class="code-bar">
+                <span>POST /v1/chat/completions</span>
+                <button type="button" class="code-copy" data-copy-target="snippetOpenAI">${ICONS.copy}复制</button>
+              </div>
+              <pre class="code-body" id="snippetOpenAI"></pre>
+            </div>
+          </div>
+
+          <div class="snippet-panel" id="panel-gemini">
+            <div class="code-shell">
+              <div class="code-bar">
+                <span>POST /v1beta/models/gemini-2.5-flash:generateContent</span>
+                <button type="button" class="code-copy" data-copy-target="snippetGemini">${ICONS.copy}复制</button>
+              </div>
+              <pre class="code-body" id="snippetGemini"></pre>
+            </div>
+            <div class="code-shell">
+              <div class="code-bar">
+                <span>SSE · streamGenerateContent?alt=sse</span>
+                <button type="button" class="code-copy" data-copy-target="snippetGeminiStream">${ICONS.copy}复制</button>
+              </div>
+              <pre class="code-body" id="snippetGeminiStream"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Keys 列表区 -->
+      <section>
+        <div class="keys-toolbar">
+          <div class="segmented" role="tablist" aria-label="按状态筛选 Key">
+            <button type="button" class="seg-btn active" data-filter="all">全部</button>
+            <button type="button" class="seg-btn" data-filter="healthy">正常</button>
+            <button type="button" class="seg-btn" data-filter="cooling">冷却中</button>
+            <button type="button" class="seg-btn" data-filter="daily_exhausted">今日耗尽</button>
+            <button type="button" class="seg-btn" data-filter="disabled">已禁用</button>
+          </div>
+          <div class="keys-toolbar-right">
+            <button type="button" class="btn btn-secondary btn-sm" id="toggleMaskBtn">${ICONS.eye}显示完整 Key</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="openBatchImportBtn">批量导入</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="deleteDisabledBtn">清理禁用项</button>
+          </div>
+        </div>
+
+        <!-- 单个添加抽屉 -->
+        <div class="panel drawer-panel" id="singleAddDrawer">
+          <div class="card-title-row">
+            <h3 class="card-title">添加单个 Key</h3>
+            <button type="button" class="btn btn-ghost btn-sm" id="closeSingleAddBtn">收起</button>
+          </div>
+          <form id="addKeyForm">
+            <div class="form-grid">
+              <div>
+                <label class="field-label" for="newKeyValue">Gemini API Key</label>
+                <input type="text" id="newKeyValue" class="input mono" placeholder="AIzaSy..." required>
+              </div>
+              <div>
+                <label class="field-label" for="newKeyName">备注名（可选）</label>
+                <input type="text" id="newKeyName" class="input" placeholder="例如：主号 1">
+              </div>
+              <div>
+                <label class="field-label" for="newKeyWeight">权重</label>
+                <input type="number" id="newKeyWeight" class="input tnum" value="1" min="1" max="100">
+              </div>
+              <button type="submit" class="btn btn-primary" style="height: 38px;">添加</button>
+            </div>
+            <label style="display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; color: var(--ink-secondary); cursor: pointer;">
+              <input type="checkbox" id="newKeyEnabled" checked style="accent-color: var(--accent);">添加后立即启用
+            </label>
+          </form>
+        </div>
+
+        <!-- 批量导入抽屉 -->
+        <div class="panel drawer-panel" id="batchImportDrawer">
+          <div class="card-title-row">
+            <h3 class="card-title">批量导入 Keys</h3>
+            <button type="button" class="btn btn-ghost btn-sm" id="cancelBatchImportBtn">收起</button>
+          </div>
+          <form id="batchImportForm">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
+              <label class="field-label" for="batchKeysInput" style="margin: 0;">每行一个 API Key</label>
+              <span style="font-size: 13px; color: var(--ink-muted);" id="batchKeyCount">0 个 Key</span>
+            </div>
+            <textarea id="batchKeysInput" class="textarea mono" placeholder="AIzaSy...&#10;AIzaSy..." style="min-height: 130px;" required></textarea>
+            <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 12px;">
+              <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-secondary);">
+                默认权重
+                <input type="number" id="batchKeyWeight" class="input tnum" value="1" min="1" max="100" style="width: 72px; height: 32px; padding: 4px 8px;">
+              </label>
+              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-secondary); cursor: pointer;">
+                <input type="checkbox" id="batchKeyEnabled" checked style="accent-color: var(--accent);">默认启用
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">确认导入</button>
             </div>
           </form>
         </div>
-      </div>
 
-      <!-- Gemini API Keys 管理 -->
-      <div class="section-title">
-        <span>📋 Gemini API Keys 管理</span>
-        <div class="toolbar-group">
-          <button type="button" class="btn btn-secondary btn-small" id="toggleMaskBtn">👁️ 显示完整 Key</button>
-          <button type="button" class="btn btn-warning btn-small" id="toolbarClearCooldownBtn">🔄 一键解除本池冷却</button>
+        <!-- 上下文批量栏（仅勾选时出现） -->
+        <div class="batch-bar" id="batchBar">
+          <div class="batch-left">
+            <input type="checkbox" class="key-checkbox" id="batchSelectAll" aria-label="全选">
+            <span style="font-size: 13px; font-weight: 600;" id="selectedCount">已选 0 项</span>
+          </div>
+          <div class="batch-right">
+            <button type="button" class="btn btn-secondary btn-sm" id="batchCopyBtn">${ICONS.copy}复制</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="batchToggleBtn">批量禁用</button>
+            <button type="button" class="btn btn-danger btn-sm" id="batchDeleteBtn">${ICONS.trash}删除</button>
+          </div>
         </div>
-      </div>
 
-      <!-- 批量导入卡片 -->
-      <div class="card" id="batchImportCard" style="display: none;">
-        <h3 style="margin-bottom: 14px; font-size: 1.05rem;">📦 批量导入 API Keys</h3>
-        <form id="batchImportForm">
-          <div class="form-group">
-            <label class="form-label">Gemini API Keys（每行一个）</label>
-            <textarea id="batchKeysInput" class="form-input" placeholder="AIzaSyABC123...&#10;AIzaSyDEF456..." style="min-height: 140px;" required></textarea>
-            <div style="font-size: 0.78rem; color: #6b7280; margin-top: 4px;">
-              自动去空行与首尾空格；允许长度 ≥ 20 的字母、数字、连字符 (-) 和下划线 (_)。
-            </div>
+        <div class="panel keys-table-panel">
+          <div class="keys-head">
+            <input type="checkbox" class="key-checkbox" id="selectAll" aria-label="全选当前列表">
+            <span>密钥</span>
+            <span>权重</span>
+            <span>状态</span>
+            <span>调用 / 错误 / Token</span>
+            <span style="text-align: right;">操作</span>
           </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label class="form-label">默认权重</label>
-              <input type="number" id="batchKeyWeight" class="form-input" value="1" min="1" max="100">
-            </div>
-            <div class="form-group">
-              <label class="form-label">默认启用状态</label>
-              <label style="display: flex; align-items: center; gap: 8px; padding-top: 8px; cursor: pointer;">
-                <input type="checkbox" id="batchKeyEnabled" checked style="width: 17px; height: 17px;">
-                <span>启用</span>
-              </label>
-            </div>
-          </div>
-          <div style="display: flex; gap: 10px;">
-            <button type="submit" class="btn btn-success">批量导入</button>
-            <button type="button" class="btn btn-secondary" id="cancelBatchImportBtn">取消</button>
-          </div>
-        </form>
-      </div>
-
-      <!-- 单个添加卡片 -->
-      <div class="card" id="singleAddCard">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px;">
-          <h3 style="font-size: 1.05rem;">➕ 添加新的 API Key</h3>
-          <button type="button" class="btn btn-primary btn-small" id="openBatchImportBtn">📦 批量导入</button>
+          <div id="keysContainer"></div>
         </div>
-        <form id="addKeyForm">
-          <div class="form-row">
-            <div class="form-group" style="grid-column: span 2;">
-              <label class="form-label">Gemini API Key</label>
-              <input type="text" id="newKeyValue" class="form-input" placeholder="AIzaSy..." required>
-            </div>
-            <div class="form-group">
-              <label class="form-label">名称（可选）</label>
-              <input type="text" id="newKeyName" class="form-input" placeholder="例如：备用 Key 1">
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label class="form-label">权重 (Weight)</label>
-              <input type="number" id="newKeyWeight" class="form-input" value="1" min="1" max="100">
-            </div>
-            <div class="form-group">
-              <label class="form-label">启用状态</label>
-              <label style="display: flex; align-items: center; gap: 8px; padding-top: 8px; cursor: pointer;">
-                <input type="checkbox" id="newKeyEnabled" checked style="width: 17px; height: 17px;">
-                <span>启用</span>
-              </label>
-            </div>
-          </div>
-          <button type="submit" class="btn btn-success">添加 Key</button>
-        </form>
-      </div>
-
-      <!-- 批量操作工具栏 -->
-      <div class="batch-actions-bar" id="batchActionsBar" style="display: none;">
-        <div class="toolbar-group">
-          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-            <input type="checkbox" id="selectAll" style="width: 17px; height: 17px;">
-            <span style="font-weight: 600; font-size: 0.9rem;">全选</span>
-          </label>
-          <span id="selectedCount" style="color: #6b7280; font-size: 0.88rem;">已选择 0 个</span>
-        </div>
-        <div class="toolbar-group">
-          <button type="button" class="btn btn-primary btn-small" id="batchCopyBtn">📋 批量复制</button>
-          <button type="button" class="btn btn-warning btn-small" id="batchToggleBtn">批量禁用</button>
-          <button type="button" class="btn btn-danger btn-small" id="batchDeleteBtn">批量删除</button>
-          <button type="button" class="btn btn-danger btn-small" id="deleteDisabledBtn" style="background: #b91c1c;">🗑️ 删除已禁用</button>
-        </div>
-      </div>
-
-      <div class="keys-container" id="keysContainer"></div>
+      </section>
     </div>
-  </div>
+  </main>
 
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
     const POOL_ID = '${escapeJsString(poolId)}';
     const KEY_PATTERN = /^[a-zA-Z0-9\\-_]{20,}$/;
+    const COPY_ICON = ${JSON.stringify(ICONS.copy)};
+    const REFRESH_ICON = ${JSON.stringify(ICONS.refresh)};
+    const TRASH_ICON = ${JSON.stringify(ICONS.trash)};
+    const EYE_ICON = ${JSON.stringify(ICONS.eye)};
+    const EYE_OFF_ICON = ${JSON.stringify(ICONS.eyeOff)};
+
     let poolData = null;
     let availableModels = [];
     let showFullKeys = false;
+    let activeFilter = 'all';
     let countdownTimer = null;
+    const selectedIndices = new Set();
+
+    ${THEME_TOGGLE_JS}
 
     function escapeHtml(str) {
       if (str === null || str === undefined) return '';
@@ -852,13 +815,11 @@ export function generatePoolDetailHTML(poolId) {
       return key.substring(0, 8) + '...' + key.substring(key.length - 4);
     }
 
-    function formatNumber(n) {
-      return Number(n || 0).toLocaleString();
-    }
+    function formatNumber(n) { return Number(n || 0).toLocaleString(); }
 
-    function formatRelativeTime(timestamp) {
-      if (!timestamp) return '从未';
-      const diff = Date.now() - Number(timestamp);
+    function formatRelativeTime(ts) {
+      if (!ts) return '从未';
+      const diff = Date.now() - Number(ts);
       if (diff < 60000) return Math.max(0, Math.floor(diff / 1000)) + '秒前';
       if (diff < 3600000) return Math.floor(diff / 60000) + '分钟前';
       if (diff < 86400000) return Math.floor(diff / 3600000) + '小时前';
@@ -867,13 +828,12 @@ export function generatePoolDetailHTML(poolId) {
 
     function formatCountdown(ms) {
       if (!ms || ms <= 0) return '已到期';
-      const totalSec = Math.floor(ms / 1000);
-      const h = Math.floor(totalSec / 3600);
-      const m = Math.floor((totalSec % 3600) / 60);
-      const s = totalSec % 60;
-      const pad = (n) => String(n).padStart(2, '0');
-      if (h > 0) return pad(h) + ':' + pad(m) + ':' + pad(s);
-      return pad(m) + ':' + pad(s);
+      const total = Math.floor(ms / 1000);
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      const p = (n) => String(n).padStart(2, '0');
+      return h > 0 ? p(h) + ':' + p(m) + ':' + p(s) : p(m) + ':' + p(s);
     }
 
     function showToast(msg, type = 'success') {
@@ -881,14 +841,13 @@ export function generatePoolDetailHTML(poolId) {
       el.textContent = msg;
       el.className = 'toast show ' + type;
       clearTimeout(el._timer);
-      el._timer = setTimeout(() => { el.className = 'toast'; }, 2800);
+      el._timer = setTimeout(() => { el.className = 'toast'; }, 2400);
     }
 
     function copyText(text, label) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(() => {
-          showToast('✓ 已复制 ' + (label || '内容'), 'success');
-        }).catch(() => fallbackCopy(text, label));
+        navigator.clipboard.writeText(text).then(() => showToast('已复制 ' + (label || '内容'), 'success'))
+          .catch(() => fallbackCopy(text, label));
       } else {
         fallbackCopy(text, label);
       }
@@ -903,9 +862,9 @@ export function generatePoolDetailHTML(poolId) {
       ta.select();
       try {
         document.execCommand('copy');
-        showToast('✓ 已复制 ' + (label || '内容'), 'success');
+        showToast('已复制 ' + (label || '内容'), 'success');
       } catch (e) {
-        showToast('✗ 复制失败，请手动复制', 'error');
+        showToast('复制失败，请手动复制', 'error');
       }
       document.body.removeChild(ta);
     }
@@ -922,25 +881,20 @@ export function generatePoolDetailHTML(poolId) {
 
     function getStatusMeta(status) {
       switch (status) {
-        case 'short_cooldown':
-          return { text: '⏳ 短冷却', badgeClass: 'badge-short_cooldown' };
-        case 'daily_exhausted':
-          return { text: '🌙 今日耗尽 (PT 零点恢复)', badgeClass: 'badge-daily_exhausted' };
-        case 'auth_error':
-          return { text: '⛔ 鉴权错误', badgeClass: 'badge-auth_error' };
-        case 'disabled':
-          return { text: '✗ 已手动禁用', badgeClass: 'badge-disabled' };
-        default:
-          return { text: '✓ 正常', badgeClass: 'badge-healthy' };
+        case 'short_cooldown': return { text: '短冷却', dot: 'dot-short', cls: 'txt-warn' };
+        case 'daily_exhausted': return { text: '今日耗尽', dot: 'dot-daily', cls: 'txt-danger' };
+        case 'auth_error': return { text: '鉴权异常', dot: 'dot-auth', cls: 'txt-auth' };
+        case 'disabled': return { text: '已禁用', dot: 'dot-disabled', cls: 'txt-off' };
+        default: return { text: '正常', dot: 'dot-healthy', cls: 'txt-ok' };
       }
     }
 
     function getReasonLabel(reason) {
       switch (reason) {
         case 'daily_quota': return '每日配额';
-        case 'rate_limit_rpm': return 'RPM限流';
-        case 'server_error': return '5xx故障';
-        case 'auth_error': return '鉴权错误';
+        case 'rate_limit_rpm': return 'RPM 限流';
+        case 'server_error': return '5xx 故障';
+        case 'auth_error': return '鉴权异常';
         case 'network_error': return '网络错误';
         default: return reason || '冷却中';
       }
@@ -949,28 +903,34 @@ export function generatePoolDetailHTML(poolId) {
     function computeStatusCounts() {
       const cs = poolData.cooldownSummary || {};
       const keys = poolData.geminiKeys || [];
-      const counted = { healthy: 0, short_cooldown: 0, daily_exhausted: 0, auth_error: 0, disabled: 0 };
+      const c = { healthy: 0, short_cooldown: 0, daily_exhausted: 0, auth_error: 0, disabled: 0 };
       keys.forEach((k) => {
         const st = k.status || (k.enabled ? 'healthy' : 'disabled');
-        if (Object.prototype.hasOwnProperty.call(counted, st)) counted[st]++;
-        else counted.healthy++;
+        if (Object.prototype.hasOwnProperty.call(c, st)) c[st]++;
+        else c.healthy++;
       });
       return {
-        healthy: cs.healthy ?? counted.healthy,
-        short_cooldown: cs.shortCooldown ?? cs.short_cooldown ?? counted.short_cooldown,
-        daily_exhausted: cs.dailyExhausted ?? cs.daily_exhausted ?? counted.daily_exhausted,
-        auth_error: cs.authError ?? cs.auth_error ?? counted.auth_error,
-        disabled: cs.disabled ?? counted.disabled,
+        total: cs.total ?? keys.length,
+        healthy: cs.healthy ?? c.healthy,
+        short_cooldown: cs.shortCooldown ?? cs.short_cooldown ?? c.short_cooldown,
+        daily_exhausted: cs.dailyExhausted ?? cs.daily_exhausted ?? c.daily_exhausted,
+        auth_error: cs.authError ?? cs.auth_error ?? c.auth_error,
+        disabled: cs.disabled ?? c.disabled,
       };
+    }
+
+    function matchesFilter(keyObj) {
+      const st = keyObj.status || (keyObj.enabled ? 'healthy' : 'disabled');
+      if (activeFilter === 'all') return true;
+      if (activeFilter === 'cooling') return st === 'short_cooldown' || st === 'daily_exhausted' || st === 'auth_error';
+      return st === activeFilter;
     }
 
     async function loadAvailableModels() {
       try {
         const res = await fetch('/api/pools/' + encodeURIComponent(POOL_ID) + '/models');
         const data = await res.json();
-        if (data.success && Array.isArray(data.models)) {
-          availableModels = data.models;
-        }
+        if (data.success && Array.isArray(data.models)) availableModels = data.models;
       } catch (err) {
         console.error('加载模型列表失败:', err);
       }
@@ -985,6 +945,7 @@ export function generatePoolDetailHTML(poolId) {
           return;
         }
         poolData = data.pool;
+        selectedIndices.clear();
         renderPoolDetail();
         await loadAvailableModels();
         renderModelsDisplay();
@@ -998,12 +959,15 @@ export function generatePoolDetailHTML(poolId) {
     }
 
     function renderPoolDetail() {
-      document.getElementById('poolName').textContent = poolData.name || '未命名池';
+      const name = poolData.name || '未命名池';
+      document.title = name + ' · Gemini Pool';
+      document.getElementById('crumbName').textContent = name;
+      document.getElementById('poolName').textContent = name;
       document.getElementById('poolId').textContent = poolData.id || poolData.poolId || POOL_ID;
 
       const statusEl = document.getElementById('poolStatus');
-      statusEl.textContent = poolData.enabled ? '✓ 已启用' : '✗ 已禁用';
-      statusEl.className = 'pool-status ' + (poolData.enabled ? 'status-enabled' : 'status-disabled');
+      statusEl.className = 'pool-state ' + (poolData.enabled ? 'txt-ok' : 'txt-off');
+      statusEl.innerHTML = '<i class="dot ' + (poolData.enabled ? 'dot-healthy' : 'dot-disabled') + '"></i>' + (poolData.enabled ? '运行中' : '已停用');
 
       const descEl = document.getElementById('poolDescription');
       if (poolData.description) {
@@ -1014,7 +978,6 @@ export function generatePoolDetailHTML(poolId) {
       }
 
       document.getElementById('authKey').textContent = poolData.authKey || '';
-
       updateStatsDisplay();
       renderSnippets();
       renderKeys();
@@ -1022,38 +985,44 @@ export function generatePoolDetailHTML(poolId) {
 
     function updateStatsDisplay() {
       const m = poolData.metrics || {};
-      const rpm = Number(m.rpm || 0);
-      const rpd = Number(m.rpd || 0);
-      const tpm = Number(m.tpm || 0);
-      const tpd = Number(m.tpd || 0);
-      const totalTokens = Number(m.totalTokens || 0);
       const totalReq = Number(m.totalRequests || 0);
       const okReq = Number(m.successRequests || 0);
       const successRate = totalReq > 0 ? ((okReq / totalReq) * 100).toFixed(1) + '%' : '100.0%';
 
-      document.getElementById('rpm').textContent = formatNumber(rpm);
-      document.getElementById('rpd').textContent = formatNumber(rpd);
-      document.getElementById('tpm').textContent = formatNumber(tpm);
-      document.getElementById('tpd').textContent = formatNumber(tpd);
-      document.getElementById('totalTokens').textContent = formatNumber(totalTokens);
+      document.getElementById('rpm').textContent = formatNumber(m.rpm || 0);
+      document.getElementById('rpd').textContent = formatNumber(m.rpd || 0);
+      document.getElementById('tpm').textContent = formatNumber(m.tpm || 0);
+      document.getElementById('tpd').textContent = formatNumber(m.tpd || 0);
+      document.getElementById('totalTokens').textContent = formatNumber(m.totalTokens || 0);
       document.getElementById('successRate').textContent = successRate;
-      document.getElementById('reqSummary').textContent = formatNumber(okReq) + ' / ' + formatNumber(totalReq);
       document.getElementById('error429Count').textContent = formatNumber(m.error429Count || 0);
       document.getElementById('error5xxCount').textContent = formatNumber(m.error5xxCount || 0);
 
       const sc = computeStatusCounts();
-      document.getElementById('sbHealthy').textContent = '✓ 正常 ' + sc.healthy;
-      document.getElementById('sbShort').textContent = '⏳ 短冷却 ' + sc.short_cooldown;
-      document.getElementById('sbDaily').textContent = '🌙 今日耗尽 ' + sc.daily_exhausted;
-      document.getElementById('sbAuth').textContent = '⛔ 鉴权错误 ' + sc.auth_error;
-      document.getElementById('sbDisabled').textContent = '✗ 禁用 ' + sc.disabled;
+      document.getElementById('sbHealthy').textContent = sc.healthy;
+      document.getElementById('sbShort').textContent = sc.short_cooldown;
+      document.getElementById('sbDaily').textContent = sc.daily_exhausted;
+      document.getElementById('sbAuth').textContent = sc.auth_error;
+      document.getElementById('sbDisabled').textContent = sc.disabled;
+
+      const total = Math.max(1, sc.total || 1);
+      const segs = [
+        ['seg-healthy', sc.healthy, '正常'],
+        ['seg-short', sc.short_cooldown, '短冷却'],
+        ['seg-daily', sc.daily_exhausted, '今日耗尽'],
+        ['seg-auth', sc.auth_error, '鉴权异常'],
+        ['seg-disabled', sc.disabled, '已禁用'],
+      ].filter(([, n]) => n > 0);
+      document.getElementById('healthBarWrap').innerHTML =
+        '<div class="health-bar">' + segs.map(([cls, n, label]) =>
+          '<div class="health-seg ' + cls + '" style="width:' + ((n / total) * 100).toFixed(2) + '%" title="' + label + ': ' + n + '"></div>'
+        ).join('') + '</div>';
 
       const reset = poolData.nextPacificReset || {};
-      const timesText = [];
-      if (reset.beijing) timesText.push('北京 ' + reset.beijing);
-      if (reset.pacific) timesText.push('PT ' + reset.pacific);
-      document.getElementById('resetTimesText').textContent =
-        timesText.length > 0 ? ('下次重置: ' + timesText.join(' | ')) : '下次 PT 零点重置';
+      const parts = [];
+      if (reset.beijing) parts.push(reset.beijing);
+      if (reset.pacific) parts.push(reset.pacific);
+      document.getElementById('resetTimesText').textContent = parts.length ? ('下次配额重置 ' + parts.join(' · ')) : '下次 PT 零点重置';
     }
 
     function renderSnippets() {
@@ -1088,14 +1057,15 @@ export function generatePoolDetailHTML(poolId) {
     function renderKeys() {
       const container = document.getElementById('keysContainer');
       const keys = poolData.geminiKeys || [];
+      const rows = keys.map((k, idx) => ({ k, idx })).filter(({ k }) => matchesFilter(k));
 
-      if (keys.length === 0) {
-        container.innerHTML = '<div class="card" style="text-align: center; color: #6b7280;">还没有添加任何 API Key</div>';
-        document.getElementById('batchActionsBar').style.display = 'none';
+      if (rows.length === 0) {
+        container.innerHTML = '<div class="empty-keys">' + (keys.length === 0 ? '还没有添加任何 API Key' : '当前筛选条件下没有匹配的 Key') + '</div>';
+        syncBatchBar();
         return;
       }
 
-      container.innerHTML = keys.map((keyObj, index) => {
+      container.innerHTML = rows.map(({ k: keyObj, idx: index }) => {
         const status = keyObj.status || (keyObj.enabled ? 'healthy' : 'disabled');
         const meta = getStatusMeta(status);
         const displayKey = showFullKeys ? keyObj.key : maskKey(keyObj.key);
@@ -1104,81 +1074,88 @@ export function generatePoolDetailHTML(poolId) {
         const st = keyObj.stats || {};
         const lastError = st.lastError || (activeCooldowns[0] && activeCooldowns[0].last_error) || '';
         const cooldownUntil = keyObj.cooldownUntil || 0;
+        const isChecked = selectedIndices.has(index);
 
-        const badgeExtra = (status === 'short_cooldown' || status === 'daily_exhausted') && cooldownUntil > Date.now()
-          ? ' <span class="js-cd-timer" data-until="' + Number(cooldownUntil) + '">(' + formatCountdown(cooldownUntil - Date.now()) + ')</span>'
+        const timerLine = hasCooldown && cooldownUntil > Date.now()
+          ? '<span class="status-timer tnum js-cd-timer" data-until="' + Number(cooldownUntil) + '">' + formatCountdown(cooldownUntil - Date.now()) + '</span>'
           : '';
 
-        const cooldownRowsHtml = hasCooldown
-          ? '<div class="cooldown-detail-box">' + activeCooldowns.map((cd) => {
-              const until = Number(cd.cooldown_until || 0);
-              return '<div class="cd-row">' +
-                '<span class="cd-model">' + escapeHtml(cd.model || '全部模型') + '</span>' +
-                '<span>' + escapeHtml(getReasonLabel(cd.reason)) + (cd.status_code ? ' (' + escapeHtml(cd.status_code) + ')' : '') + '</span>' +
-                '<span class="cd-countdown js-cd-timer" data-until="' + until + '">' + formatCountdown(until - Date.now()) + '</span>' +
-                (cd.consecutive_errors ? '<span style="color:#6b7280;">连续 ' + Number(cd.consecutive_errors) + ' 次</span>' : '') +
-                (cd.last_error ? '<span style="color:#b91c1c;" title="' + escapeHtml(cd.last_error) + '">' + escapeHtml(String(cd.last_error).slice(0, 80)) + '</span>' : '') +
-              '</div>';
-            }).join('') + '</div>'
-          : '';
-
-        const lastErrorHtml = lastError
-          ? '<div class="last-error-line" title="' + escapeHtml(lastError) + '">最近错误: ' + escapeHtml(lastError) + '</div>'
+        const cdRowsHtml = hasCooldown || lastError
+          ? '<div class="cd-subrow">' +
+              activeCooldowns.map((cd) => {
+                const until = Number(cd.cooldown_until || 0);
+                return '<div class="cd-line">' +
+                  '<span class="cd-model">' + escapeHtml(cd.model || '全部模型') + '</span>' +
+                  '<span>' + escapeHtml(getReasonLabel(cd.reason)) + (cd.status_code ? ' · ' + escapeHtml(cd.status_code) : '') + '</span>' +
+                  '<span class="tnum js-cd-timer" data-until="' + until + '">' + formatCountdown(until - Date.now()) + '</span>' +
+                  (cd.consecutive_errors ? '<span>连续 ' + Number(cd.consecutive_errors) + ' 次</span>' : '') +
+                  (cd.last_error ? '<span class="cd-err" title="' + escapeHtml(cd.last_error) + '">' + escapeHtml(String(cd.last_error).slice(0, 90)) + '</span>' : '') +
+                '</div>';
+              }).join('') +
+              (!hasCooldown && lastError ? '<div class="cd-line"><span class="cd-err" title="' + escapeHtml(lastError) + '">最近错误: ' + escapeHtml(lastError) + '</span></div>' : '') +
+            '</div>'
           : '';
 
         return (
-          '<div class="key-card st-' + escapeHtml(status) + '" id="key-card-' + index + '">' +
-            '<input type="checkbox" class="key-checkbox" data-index="' + index + '">' +
-            '<div class="key-info">' +
-              '<div class="key-top-row">' +
-                '<span class="key-name">' + escapeHtml(keyObj.name || ('Key ' + (index + 1))) + '</span>' +
-                (keyObj.id ? '<span class="key-id-tag">' + escapeHtml(keyObj.id) + '</span>' : '') +
-                '<span class="key-status-badge ' + meta.badgeClass + '">' + meta.text + badgeExtra + '</span>' +
+          '<div class="key-row st-' + escapeHtml(status) + (isChecked ? ' selected' : '') + '" id="key-row-' + index + '">' +
+            '<div class="key-row-grid">' +
+              '<input type="checkbox" class="key-checkbox js-row-cb" data-index="' + index + '"' + (isChecked ? ' checked' : '') + ' aria-label="选择">' +
+              '<div class="key-cell-main">' +
+                '<div class="key-name-line">' +
+                  '<span class="key-name">' + escapeHtml(keyObj.name || ('Key ' + (index + 1))) + '</span>' +
+                '</div>' +
+                '<div class="key-val-line">' +
+                  '<code class="mono">' + escapeHtml(displayKey) + '</code>' +
+                  '<button type="button" class="copy-inline js-copy-key" data-index="' + index + '" title="复制 Key" aria-label="复制 Key">' + COPY_ICON + '</button>' +
+                '</div>' +
               '</div>' +
-              '<div class="key-value">' + escapeHtml(displayKey) + '</div>' +
-              '<div class="key-meta">' +
-                '<span>权重: <strong>' + Number(keyObj.weight || 1) + '</strong></span>' +
-                '<span>开关: <strong>' + (keyObj.enabled ? '启用' : '手动禁用') + '</strong></span>' +
-                (st.lastStatusCode ? '<span>末次状态码: <strong>' + escapeHtml(st.lastStatusCode) + '</strong></span>' : '') +
+              '<div class="key-weight tnum">' + Number(keyObj.weight || 1) + '</div>' +
+              '<div class="status-cell">' +
+                '<span class="status-top ' + meta.cls + '"><i class="dot ' + meta.dot + '"></i>' + meta.text + '</span>' +
+                timerLine +
               '</div>' +
-              '<div class="key-stats">' +
-                '<span>📊 调用: <strong>' + formatNumber(st.totalRequests ?? keyObj.totalRequests ?? 0) + '</strong></span>' +
-                '<span style="color:#059669;">✓ 成功: <strong>' + formatNumber(st.successRequests ?? keyObj.successfulRequests ?? 0) + '</strong></span>' +
-                '<span style="color:#dc2626;">✗ 失败: <strong>' + formatNumber(st.failedRequests ?? keyObj.failedRequests ?? 0) + '</strong></span>' +
-                '<span style="color:#d97706;">429: <strong>' + formatNumber(st.error429Count || 0) + '</strong></span>' +
-                '<span style="color:#b91c1c;">5xx: <strong>' + formatNumber(st.error5xxCount || 0) + '</strong></span>' +
-                '<span>Tokens: <strong>' + formatNumber(st.totalTokens || 0) + '</strong></span>' +
-                '<span>最后使用: <strong>' + escapeHtml(formatRelativeTime(st.lastUsedAt ?? keyObj.lastUsedAt)) + '</strong></span>' +
+              '<div class="stats-cell tnum">' +
+                '<span>调用 <strong>' + formatNumber(st.totalRequests ?? 0) + '</strong></span>' +
+                '<span>Tokens <strong>' + formatNumber(st.totalTokens ?? 0) + '</strong></span>' +
+                '<span class="txt-ok">成功 ' + formatNumber(st.successRequests ?? 0) + '</span>' +
+                '<span class="txt-warn">429 ' + formatNumber(st.error429Count ?? 0) + ' · 5xx ' + formatNumber(st.error5xxCount ?? 0) + '</span>' +
+                '<span>末次 ' + escapeHtml(formatRelativeTime(st.lastUsedAt)) + '</span>' +
+                '<span class="txt-danger">失败 ' + formatNumber(st.failedRequests ?? 0) + '</span>' +
               '</div>' +
-              cooldownRowsHtml +
-              lastErrorHtml +
+              '<div class="row-actions">' +
+                (hasCooldown ? '<button type="button" class="btn btn-warn btn-sm js-clear-key-cd" data-key-id="' + escapeHtml(keyObj.id || '') + '">解冻</button>' : '') +
+                '<button type="button" class="btn btn-secondary btn-sm js-toggle-key" data-index="' + index + '">' + (keyObj.enabled ? '禁用' : '启用') + '</button>' +
+                '<button type="button" class="btn btn-ghost btn-icon js-delete-key" data-index="' + index + '" title="删除" aria-label="删除">' + TRASH_ICON + '</button>' +
+              '</div>' +
             '</div>' +
-            '<div class="key-actions">' +
-              '<button type="button" class="btn btn-secondary btn-small js-copy-key" data-index="' + index + '">📋 复制</button>' +
-              (hasCooldown ? '<button type="button" class="btn btn-warning btn-small js-clear-key-cd" data-key-id="' + escapeHtml(keyObj.id || '') + '">🔓 解除冷却</button>' : '') +
-              '<button type="button" class="btn btn-primary btn-small js-toggle-key" data-index="' + index + '">' + (keyObj.enabled ? '禁用' : '启用') + '</button>' +
-              '<button type="button" class="btn btn-danger btn-small js-delete-key" data-index="' + index + '">删除</button>' +
-            '</div>' +
+            cdRowsHtml +
           '</div>'
         );
       }).join('');
 
-      document.getElementById('batchActionsBar').style.display = 'flex';
-      bindKeyCardEvents();
-      updateSelection();
+      bindKeyRowEvents();
+      syncBatchBar();
     }
 
-    function bindKeyCardEvents() {
-      document.querySelectorAll('.key-checkbox').forEach((cb) => {
-        cb.addEventListener('change', updateSelection);
-      });
-      document.querySelectorAll('.js-copy-key').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const idx = Number(btn.getAttribute('data-index'));
-          const k = poolData.geminiKeys[idx];
-          if (k) copyText(k.key, k.name || ('Key ' + (idx + 1)));
+    function bindKeyRowEvents() {
+      document.querySelectorAll('.js-row-cb').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          const idx = Number(cb.getAttribute('data-index'));
+          if (cb.checked) selectedIndices.add(idx);
+          else selectedIndices.delete(idx);
+          const row = document.getElementById('key-row-' + idx);
+          if (row) row.classList.toggle('selected', cb.checked);
+          syncBatchBar();
         });
       });
+
+      document.querySelectorAll('.js-copy-key').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const k = poolData.geminiKeys[Number(btn.getAttribute('data-index'))];
+          if (k) copyText(k.key, k.name || 'API Key');
+        });
+      });
+
       document.querySelectorAll('.js-clear-key-cd').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const keyId = btn.getAttribute('data-key-id');
@@ -1188,28 +1165,53 @@ export function generatePoolDetailHTML(poolId) {
             const res = await fetch('/api/pools/' + encodeURIComponent(POOL_ID) + '/cooldowns/clear', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ keyId })
+              body: JSON.stringify({ keyId }),
             });
             const data = await res.json().catch(() => ({}));
             if (res.ok && data.success) {
-              showToast('✓ ' + (data.message || '冷却已解除'), 'success');
+              showToast(data.message || '冷却已解除', 'success');
               loadPoolDetail();
             } else {
-              showToast('✗ 解除失败: ' + (data.message || res.status), 'error');
+              showToast('解除失败: ' + (data.message || res.status), 'error');
               btn.disabled = false;
             }
           } catch (err) {
-            showToast('✗ 解除失败: ' + err.message, 'error');
+            showToast('解除失败: ' + err.message, 'error');
             btn.disabled = false;
           }
         });
       });
+
       document.querySelectorAll('.js-toggle-key').forEach((btn) => {
         btn.addEventListener('click', () => toggleKeyStatus(Number(btn.getAttribute('data-index'))));
       });
+
       document.querySelectorAll('.js-delete-key').forEach((btn) => {
         btn.addEventListener('click', () => deleteKey(Number(btn.getAttribute('data-index'))));
       });
+    }
+
+    function syncBatchBar() {
+      const count = selectedIndices.size;
+      const bar = document.getElementById('batchBar');
+      bar.classList.toggle('open', count > 0);
+      document.getElementById('selectedCount').textContent = '已选 ' + count + ' 项';
+
+      const visibleCbs = Array.from(document.querySelectorAll('.js-row-cb'));
+      const allVisibleChecked = visibleCbs.length > 0 && visibleCbs.every((cb) => cb.checked);
+      const someVisibleChecked = visibleCbs.some((cb) => cb.checked);
+      const headCb = document.getElementById('selectAll');
+      headCb.checked = allVisibleChecked;
+      headCb.indeterminate = !allVisibleChecked && someVisibleChecked;
+
+      const batchCb = document.getElementById('batchSelectAll');
+      batchCb.checked = allVisibleChecked;
+      batchCb.indeterminate = !allVisibleChecked && someVisibleChecked;
+
+      if (count > 0) {
+        const enabledCount = [...selectedIndices].filter((i) => poolData.geminiKeys[i]?.enabled).length;
+        document.getElementById('batchToggleBtn').textContent = enabledCount >= count / 2 ? '批量禁用' : '批量启用';
+      }
     }
 
     function updateAllCountdowns() {
@@ -1218,17 +1220,11 @@ export function generatePoolDetailHTML(poolId) {
       const resetEl = document.getElementById('resetCountdown');
       if (resetEl && resetEpoch > 0) {
         const diff = resetEpoch - now;
-        resetEl.textContent = diff > 0 ? formatCountdown(diff) : '已重置，刷新查看';
+        resetEl.textContent = diff > 0 ? formatCountdown(diff) : '已重置';
       }
       document.querySelectorAll('.js-cd-timer').forEach((el) => {
         const until = Number(el.getAttribute('data-until') || 0);
-        if (until > 0) {
-          const diff = until - now;
-          const text = diff > 0 ? formatCountdown(diff) : '已到期';
-          el.textContent = el.parentElement && el.parentElement.classList.contains('key-status-badge')
-            ? '(' + text + ')'
-            : text;
-        }
+        if (until > 0) el.textContent = formatCountdown(until - now);
       });
     }
 
@@ -1239,53 +1235,28 @@ export function generatePoolDetailHTML(poolId) {
     }
 
     function renderModelsDisplay() {
-      const modelsList = document.getElementById('modelsList');
-      const allowedModels = poolData.allowedModels || [];
-      if (allowedModels.length === 0) {
-        modelsList.innerHTML = '<span style="color: #059669; font-weight: 700;">✓ 允许所有模型</span>';
-      } else {
-        modelsList.innerHTML = allowedModels.map((model) =>
-          '<span class="model-tag">' + escapeHtml(model) + '</span>'
-        ).join('');
-      }
+      const el = document.getElementById('modelsList');
+      const allowed = poolData.allowedModels || [];
+      el.innerHTML = allowed.length === 0
+        ? '<span style="font-size: 13px; color: var(--ok); font-weight: 500;">允许全部模型</span>'
+        : allowed.map((m) => '<span class="model-item">' + escapeHtml(m) + '</span>').join('');
     }
 
-    function renderModelCheckboxes() {
+    function renderModelCheckboxes(query = '') {
       const container = document.getElementById('modelCheckboxes');
-      const allowedModels = poolData.allowedModels || [];
-      if (availableModels.length === 0) {
-        container.innerHTML = '<div style="padding: 12px; color: #6b7280;">暂无可用模型列表</div>';
+      const allowed = poolData.allowedModels || [];
+      const q = query.trim().toLowerCase();
+      const list = q ? availableModels.filter((m) => m.toLowerCase().includes(q)) : availableModels;
+      if (list.length === 0) {
+        container.innerHTML = '<div style="padding: 8px; font-size: 13px; color: var(--ink-muted);">无匹配模型</div>';
         return;
       }
-      container.innerHTML = availableModels.map((model) => {
-        const checked = allowedModels.includes(model) ? 'checked' : '';
-        return (
-          '<label style="display:flex;align-items:center;gap:8px;padding:8px;background:#fff;border:1px solid #e5e7eb;border-radius:8px;cursor:pointer;">' +
-            '<input type="checkbox" name="models" value="' + escapeHtml(model) + '" ' + checked + ' style="width:16px;height:16px;">' +
-            '<span style="font-size:0.84rem;font-family:ui-monospace,monospace;">' + escapeHtml(model) + '</span>' +
-          '</label>'
-        );
-      }).join('');
-    }
-
-    function toggleModelEditor() {
-      const editor = document.getElementById('modelEditor');
-      const display = document.getElementById('currentModelsDisplay');
-      const btn = document.getElementById('toggleModelEditorBtn');
-      if (editor.style.display === 'none') {
-        renderModelCheckboxes();
-        editor.style.display = 'block';
-        display.style.display = 'none';
-        btn.textContent = '❌ 取消编辑';
-      } else {
-        cancelModelEdit();
-      }
-    }
-
-    function cancelModelEdit() {
-      document.getElementById('modelEditor').style.display = 'none';
-      document.getElementById('currentModelsDisplay').style.display = 'block';
-      document.getElementById('toggleModelEditorBtn').textContent = '✏️ 编辑模型';
+      container.innerHTML = list.map((m) =>
+        '<label class="model-opt" title="' + escapeHtml(m) + '">' +
+          '<input type="checkbox" name="models" value="' + escapeHtml(m) + '"' + (allowed.includes(m) ? ' checked' : '') + '>' +
+          '<span class="mono">' + escapeHtml(m) + '</span>' +
+        '</label>'
+      ).join('');
     }
 
     async function saveKeysToPool(updatedKeys, endpoint) {
@@ -1295,7 +1266,7 @@ export function generatePoolDetailHTML(poolId) {
       const res = await fetch(url, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ geminiKeys: updatedKeys })
+        body: JSON.stringify({ geminiKeys: updatedKeys }),
       });
       return { res, data: await res.json().catch(() => ({})) };
     }
@@ -1306,199 +1277,153 @@ export function generatePoolDetailHTML(poolId) {
       try {
         const { res, data } = await saveKeysToPool(updated, 'keys');
         if (res.ok && data.success) {
-          showToast('✓ Key 状态已更新', 'success');
+          showToast('Key 状态已更新', 'success');
           loadPoolDetail();
         } else {
-          showToast('✗ 更新失败: ' + (data.message || res.status), 'error');
+          showToast('更新失败: ' + (data.message || res.status), 'error');
         }
       } catch (err) {
-        showToast('✗ 更新失败: ' + err.message, 'error');
+        showToast('更新失败: ' + err.message, 'error');
       }
     }
 
     async function deleteKey(index) {
       if (poolData.geminiKeys.length <= 1) {
-        alert('无法删除最后一个 API Key！池至少需要保留一个 Key。');
+        alert('池至少需要保留一个 API Key。');
         return;
       }
       const target = poolData.geminiKeys[index];
-      if (!confirm('确定要删除 "' + (target.name || ('Key ' + (index + 1))) + '" (' + maskKey(target.key) + ') 吗？')) {
-        return;
-      }
+      if (!confirm('删除 "' + (target.name || ('Key ' + (index + 1))) + '" (' + maskKey(target.key) + ')？')) return;
       const updated = stripForUpdate(poolData.geminiKeys.filter((_, i) => i !== index));
       try {
         const { res, data } = await saveKeysToPool(updated, 'keys');
         if (res.ok && data.success) {
-          showToast('✓ API Key 已删除', 'success');
+          showToast('Key 已删除', 'success');
           loadPoolDetail();
         } else {
-          showToast('✗ 删除失败: ' + (data.message || res.status), 'error');
+          showToast('删除失败: ' + (data.message || res.status), 'error');
         }
       } catch (err) {
-        showToast('✗ 删除失败: ' + err.message, 'error');
-      }
-    }
-
-    function updateSelection() {
-      const checkboxes = Array.from(document.querySelectorAll('.key-checkbox'));
-      const selected = checkboxes.filter((cb) => cb.checked);
-      const total = checkboxes.length;
-
-      document.getElementById('selectedCount').textContent = '已选择 ' + selected.length + ' 个';
-      const selectAll = document.getElementById('selectAll');
-      if (selectAll) {
-        selectAll.checked = selected.length === total && total > 0;
-        selectAll.indeterminate = selected.length > 0 && selected.length < total;
-      }
-
-      checkboxes.forEach((cb) => {
-        const card = document.getElementById('key-card-' + cb.getAttribute('data-index'));
-        if (card) card.classList.toggle('selected', cb.checked);
-      });
-
-      if (selected.length > 0) {
-        const enabledCount = selected.filter((cb) => poolData.geminiKeys[Number(cb.getAttribute('data-index'))]?.enabled).length;
-        const disabledCount = selected.length - enabledCount;
-        const btn = document.getElementById('batchToggleBtn');
-        btn.textContent = enabledCount >= disabledCount ? '批量禁用' : '批量启用';
-      }
-    }
-
-    async function clearAllPoolCooldowns() {
-      if (!confirm('确定要一键解除本池所有 Key 的冷却记录吗？')) return;
-      try {
-        const res = await fetch('/api/pools/' + encodeURIComponent(POOL_ID) + '/cooldowns/clear', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({})
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.success) {
-          showToast('✓ ' + (data.message || '冷却已解除'), 'success');
-          loadPoolDetail();
-        } else {
-          showToast('✗ 解除失败: ' + (data.message || res.status), 'error');
-        }
-      } catch (err) {
-        showToast('✗ 解除失败: ' + err.message, 'error');
+        showToast('删除失败: ' + err.message, 'error');
       }
     }
 
     function showError(message) {
       document.getElementById('loading').style.display = 'none';
-      const errorDiv = document.getElementById('error');
-      errorDiv.textContent = message;
-      errorDiv.style.display = 'block';
+      const el = document.getElementById('error');
+      el.textContent = message;
+      el.style.display = 'block';
     }
 
-    // 绑定静态事件
-    document.getElementById('refreshStatusBtn').addEventListener('click', () => {
-      showToast('正在刷新状态...', 'success');
-      loadPoolDetail();
-    });
-
+    // 静态事件绑定
+    document.getElementById('refreshStatusBtn').addEventListener('click', () => loadPoolDetail());
     document.getElementById('copyAuthKeyBtn').addEventListener('click', () => {
       copyText(document.getElementById('authKey').textContent, 'Auth Key');
     });
 
-    document.getElementById('clearPoolCooldownBtn').addEventListener('click', clearAllPoolCooldowns);
-    document.getElementById('toolbarClearCooldownBtn').addEventListener('click', clearAllPoolCooldowns);
+    document.getElementById('clearPoolCooldownBtn').addEventListener('click', async () => {
+      if (!confirm('解除本池所有 Key 的冷却记录？')) return;
+      try {
+        const res = await fetch('/api/pools/' + encodeURIComponent(POOL_ID) + '/cooldowns/clear', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success) {
+          showToast(data.message || '冷却已解除', 'success');
+          loadPoolDetail();
+        } else {
+          showToast('解除失败: ' + (data.message || res.status), 'error');
+        }
+      } catch (err) {
+        showToast('解除失败: ' + err.message, 'error');
+      }
+    });
 
     document.getElementById('regenAuthKeyBtn').addEventListener('click', async () => {
-      if (!confirm('确定要重新生成 Auth Key 吗？\\n\\n旧的 Auth Key 将立即失效！')) return;
+      if (!confirm('重新生成 Auth Key 后，旧密钥会立即失效，确定继续？')) return;
       try {
         const res = await fetch('/api/pools/' + encodeURIComponent(POOL_ID) + '/regenerate-auth', { method: 'POST' });
         const data = await res.json().catch(() => ({}));
-        if (res.ok && data.success && data.pool) {
-          showToast('✓ Auth Key 已重新生成', 'success');
+        if (res.ok && data.success) {
+          showToast('Auth Key 已重新生成', 'success');
           loadPoolDetail();
         } else {
-          showToast('✗ 重新生成失败: ' + (data.message || res.status), 'error');
+          showToast('操作失败: ' + (data.message || res.status), 'error');
         }
       } catch (err) {
-        showToast('✗ 重新生成失败: ' + err.message, 'error');
+        showToast('操作失败: ' + err.message, 'error');
       }
     });
 
     document.getElementById('deletePoolBtn').addEventListener('click', async () => {
-      if (!confirm('确定要删除池 "' + (poolData?.name || POOL_ID) + '" 吗？\\n\\n此操作将：\\n1. 删除池配置\\n2. 使 Auth Key 失效\\n3. 无法撤销！')) return;
+      if (!confirm('确定删除池 "' + (poolData?.name || POOL_ID) + '"？此操作无法撤销。')) return;
       try {
         const res = await fetch('/api/pools/' + encodeURIComponent(POOL_ID), { method: 'DELETE' });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.success) {
-          showToast('✓ 池已删除', 'success');
+          showToast('池已删除', 'success');
           setTimeout(() => { window.location.href = '/admin'; }, 400);
         } else {
-          showToast('✗ 删除失败: ' + (data.message || res.status), 'error');
+          showToast('删除失败: ' + (data.message || res.status), 'error');
         }
       } catch (err) {
-        showToast('✗ 删除失败: ' + err.message, 'error');
+        showToast('删除失败: ' + err.message, 'error');
       }
     });
 
-    // 切换显示/隐藏完整 Key
-    document.getElementById('toggleMaskBtn').addEventListener('click', () => {
-      showFullKeys = !showFullKeys;
-      document.getElementById('toggleMaskBtn').textContent = showFullKeys ? '🙈 隐藏完整 Key' : '👁️ 显示完整 Key';
-      renderKeys();
-    });
-
-    // 接入示例 tabs 与复制按钮
-    document.querySelectorAll('.tab-btn').forEach((btn) => {
+    // 接入示例 tabs
+    document.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tab = btn.getAttribute('data-tab');
-        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
-        document.querySelectorAll('.snippet-panel').forEach((p) => {
-          p.classList.toggle('active', p.id === 'panel-' + tab);
-        });
+        document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.snippet-panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tab));
       });
     });
 
-    document.querySelectorAll('.code-copy-btn').forEach((btn) => {
+    document.querySelectorAll('.code-copy').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const targetId = btn.getAttribute('data-copy-target');
-        const el = document.getElementById(targetId);
+        const el = document.getElementById(btn.getAttribute('data-copy-target'));
         if (el) copyText(el.textContent, '示例命令');
       });
     });
 
-    // 模型管理
-    document.getElementById('toggleModelEditorBtn').addEventListener('click', toggleModelEditor);
-    document.getElementById('cancelModelEditBtn').addEventListener('click', cancelModelEdit);
-    document.getElementById('updateModelsForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const selectedModels = Array.from(document.querySelectorAll('input[name="models"]:checked')).map((cb) => cb.value);
-      try {
-        const res = await fetch('/api/pools/' + encodeURIComponent(POOL_ID), {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ allowedModels: selectedModels })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.success) {
-          poolData.allowedModels = selectedModels;
-          renderModelsDisplay();
-          cancelModelEdit();
-          showToast('✓ 模型列表已更新', 'success');
-        } else {
-          showToast('✗ 更新失败: ' + (data.message || res.status), 'error');
-        }
-      } catch (err) {
-        showToast('✗ 更新失败: ' + err.message, 'error');
-      }
+    // 状态筛选 tabs
+    document.querySelectorAll('[data-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeFilter = btn.getAttribute('data-filter') || 'all';
+        document.querySelectorAll('[data-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderKeys();
+      });
     });
 
-    // 单个添加 / 批量导入切换
-    document.getElementById('openBatchImportBtn').addEventListener('click', () => {
-      document.getElementById('batchImportCard').style.display = 'block';
-      document.getElementById('singleAddCard').style.display = 'none';
+    // 脱敏开关
+    document.getElementById('toggleMaskBtn').addEventListener('click', () => {
+      showFullKeys = !showFullKeys;
+      const btn = document.getElementById('toggleMaskBtn');
+      btn.innerHTML = (showFullKeys ? EYE_OFF_ICON : EYE_ICON) + (showFullKeys ? '隐藏完整 Key' : '显示完整 Key');
+      renderKeys();
     });
-    document.getElementById('cancelBatchImportBtn').addEventListener('click', () => {
-      document.getElementById('batchImportCard').style.display = 'none';
-      document.getElementById('singleAddCard').style.display = 'block';
-      document.getElementById('batchImportForm').reset();
-      document.getElementById('batchKeyWeight').value = '1';
-      document.getElementById('batchKeyEnabled').checked = true;
+
+    // 添加 / 批量导入抽屉
+    const singleDrawer = document.getElementById('singleAddDrawer');
+    const batchDrawer = document.getElementById('batchImportDrawer');
+    document.getElementById('openSingleAddBtn').addEventListener('click', () => {
+      batchDrawer.classList.remove('open');
+      singleDrawer.classList.toggle('open');
+    });
+    document.getElementById('closeSingleAddBtn').addEventListener('click', () => singleDrawer.classList.remove('open'));
+    document.getElementById('openBatchImportBtn').addEventListener('click', () => {
+      singleDrawer.classList.remove('open');
+      batchDrawer.classList.toggle('open');
+    });
+    document.getElementById('cancelBatchImportBtn').addEventListener('click', () => batchDrawer.classList.remove('open'));
+
+    const batchInput = document.getElementById('batchKeysInput');
+    batchInput.addEventListener('input', () => {
+      const n = batchInput.value.split('\\n').map((l) => l.trim()).filter(Boolean).length;
+      document.getElementById('batchKeyCount').textContent = n + ' 个 Key';
     });
 
     document.getElementById('addKeyForm').addEventListener('submit', async (e) => {
@@ -1507,169 +1432,187 @@ export function generatePoolDetailHTML(poolId) {
       const keyName = document.getElementById('newKeyName').value.trim();
       const weight = parseInt(document.getElementById('newKeyWeight').value, 10) || 1;
       const enabled = document.getElementById('newKeyEnabled').checked;
-
       if (!KEY_PATTERN.test(keyStr)) {
-        alert('无效的 API Key 格式！\\n\\nKey 需至少 20 位，且仅包含字母、数字、连字符 (-) 和下划线 (_)。');
+        alert('Key 格式无效（需至少 20 位字母/数字/-/_）。');
         return;
       }
-
       const nextKeys = stripForUpdate(poolData.geminiKeys);
-      nextKeys.push({
-        key: keyStr,
-        name: keyName || undefined,
-        weight,
-        enabled,
-      });
-
+      nextKeys.push({ key: keyStr, name: keyName || undefined, weight, enabled });
       try {
         const { res, data } = await saveKeysToPool(nextKeys, 'pool');
         if (res.ok && data.success) {
-          showToast('✓ API Key 添加成功', 'success');
+          showToast('Key 添加成功', 'success');
           document.getElementById('addKeyForm').reset();
           document.getElementById('newKeyWeight').value = '1';
           document.getElementById('newKeyEnabled').checked = true;
+          singleDrawer.classList.remove('open');
           loadPoolDetail();
         } else {
-          showToast('✗ 添加失败: ' + (data.message || res.status), 'error');
+          showToast('添加失败: ' + (data.message || res.status), 'error');
         }
       } catch (err) {
-        showToast('✗ 添加失败: ' + err.message, 'error');
+        showToast('添加失败: ' + err.message, 'error');
       }
     });
 
     document.getElementById('batchImportForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const keysText = document.getElementById('batchKeysInput').value.trim();
-      const defaultWeight = parseInt(document.getElementById('batchKeyWeight').value, 10) || 1;
-      const defaultEnabled = document.getElementById('batchKeyEnabled').checked;
-
-      const keyLines = keysText.split('\\n').map((l) => l.trim()).filter(Boolean);
-      if (keyLines.length === 0) {
-        alert('请至少输入一个 API Key！');
-        return;
-      }
-
+      const keyLines = batchInput.value.trim().split('\\n').map((l) => l.trim()).filter(Boolean);
+      if (keyLines.length === 0) { alert('请至少输入一个 API Key。'); return; }
       const invalidKeys = keyLines.filter((k) => !KEY_PATTERN.test(k));
       if (invalidKeys.length > 0) {
-        alert('发现 ' + invalidKeys.length + ' 个格式无效的 Key！\\n\\nKey 需至少 20 位，且仅包含字母、数字、连字符 (-) 和下划线 (_)。\\n\\n第一个无效 Key: ' + invalidKeys[0]);
+        alert('发现 ' + invalidKeys.length + ' 个格式无效的 Key：' + invalidKeys[0]);
         return;
       }
-
-      if (!confirm('即将批量导入 ' + keyLines.length + ' 个 API Key。\\n\\n确定继续？')) return;
-
-      const nextKeys = stripForUpdate(poolData.geminiKeys).concat(
-        keyLines.map((k) => ({ key: k, weight: defaultWeight, enabled: defaultEnabled }))
-      );
-
+      if (!confirm('确认导入 ' + keyLines.length + ' 个 API Key？')) return;
+      const weight = parseInt(document.getElementById('batchKeyWeight').value, 10) || 1;
+      const enabled = document.getElementById('batchKeyEnabled').checked;
+      const nextKeys = stripForUpdate(poolData.geminiKeys).concat(keyLines.map((k) => ({ key: k, weight, enabled })));
       try {
         const { res, data } = await saveKeysToPool(nextKeys, 'pool');
         if (res.ok && data.success) {
-          showToast('✓ 成功导入 ' + keyLines.length + ' 个 Key', 'success');
-          document.getElementById('cancelBatchImportBtn').click();
+          showToast('已导入 ' + keyLines.length + ' 个 Key', 'success');
+          document.getElementById('batchImportForm').reset();
+          document.getElementById('batchKeyWeight').value = '1';
+          document.getElementById('batchKeyEnabled').checked = true;
+          document.getElementById('batchKeyCount').textContent = '0 个 Key';
+          batchDrawer.classList.remove('open');
           loadPoolDetail();
         } else {
-          showToast('✗ 批量导入失败: ' + (data.message || res.status), 'error');
+          showToast('导入失败: ' + (data.message || res.status), 'error');
         }
       } catch (err) {
-        showToast('✗ 批量导入失败: ' + err.message, 'error');
+        showToast('导入失败: ' + err.message, 'error');
       }
     });
 
-    // 全选与批量操作
-    document.getElementById('selectAll').addEventListener('change', (e) => {
-      const checked = e.target.checked;
-      document.querySelectorAll('.key-checkbox').forEach((cb) => { cb.checked = checked; });
-      updateSelection();
+    // 模型白名单编辑
+    const modelEditor = document.getElementById('modelEditor');
+    const modelSearch = document.getElementById('modelSearchInput');
+    document.getElementById('toggleModelEditorBtn').addEventListener('click', () => {
+      const opening = modelEditor.style.display !== 'block';
+      if (opening) {
+        modelSearch.value = '';
+        renderModelCheckboxes('');
+        modelEditor.style.display = 'block';
+        document.getElementById('currentModelsDisplay').style.display = 'none';
+        document.getElementById('toggleModelEditorBtn').textContent = '取消';
+      } else {
+        modelEditor.style.display = 'none';
+        document.getElementById('currentModelsDisplay').style.display = 'block';
+        document.getElementById('toggleModelEditorBtn').textContent = '编辑';
+      }
     });
+    document.getElementById('cancelModelEditBtn').addEventListener('click', () => {
+      modelEditor.style.display = 'none';
+      document.getElementById('currentModelsDisplay').style.display = 'block';
+      document.getElementById('toggleModelEditorBtn').textContent = '编辑';
+    });
+    modelSearch.addEventListener('input', () => renderModelCheckboxes(modelSearch.value));
+    document.getElementById('updateModelsForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const selectedModels = Array.from(document.querySelectorAll('input[name="models"]:checked')).map((cb) => cb.value);
+      try {
+        const res = await fetch('/api/pools/' + encodeURIComponent(POOL_ID), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ allowedModels: selectedModels }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success) {
+          poolData.allowedModels = selectedModels;
+          renderModelsDisplay();
+          modelEditor.style.display = 'none';
+          document.getElementById('currentModelsDisplay').style.display = 'block';
+          document.getElementById('toggleModelEditorBtn').textContent = '编辑';
+          showToast('模型列表已更新', 'success');
+        } else {
+          showToast('更新失败: ' + (data.message || res.status), 'error');
+        }
+      } catch (err) {
+        showToast('更新失败: ' + err.message, 'error');
+      }
+    });
+
+    // 批量选择与操作
+    function toggleSelectVisible(checked) {
+      document.querySelectorAll('.js-row-cb').forEach((cb) => {
+        const idx = Number(cb.getAttribute('data-index'));
+        cb.checked = checked;
+        if (checked) selectedIndices.add(idx);
+        else selectedIndices.delete(idx);
+        const row = document.getElementById('key-row-' + idx);
+        if (row) row.classList.toggle('selected', checked);
+      });
+      syncBatchBar();
+    }
+    document.getElementById('selectAll').addEventListener('change', (e) => toggleSelectVisible(e.target.checked));
+    document.getElementById('batchSelectAll').addEventListener('change', (e) => toggleSelectVisible(e.target.checked));
 
     document.getElementById('batchCopyBtn').addEventListener('click', () => {
-      const selected = Array.from(document.querySelectorAll('.key-checkbox:checked'));
-      if (selected.length === 0) {
-        showToast('请先选择要复制的 Keys', 'error');
-        return;
-      }
-      const text = selected.map((cb) => poolData.geminiKeys[Number(cb.getAttribute('data-index'))].key).join('\\n');
-      copyText(text, selected.length + ' 个 API Keys');
+      const list = [...selectedIndices].map((i) => poolData.geminiKeys[i]?.key).filter(Boolean);
+      if (list.length === 0) return;
+      copyText(list.join('\\n'), list.length + ' 个 Key');
     });
 
     document.getElementById('batchToggleBtn').addEventListener('click', async () => {
-      const selected = Array.from(document.querySelectorAll('.key-checkbox:checked'));
-      if (selected.length === 0) {
-        showToast('请先选择要操作的 Keys', 'error');
-        return;
-      }
-      const idxSet = new Set(selected.map((cb) => Number(cb.getAttribute('data-index'))));
-      const enabledCount = [...idxSet].filter((i) => poolData.geminiKeys[i]?.enabled).length;
-      const toDisable = enabledCount >= idxSet.size / 2;
-
-      if (!confirm('确定要批量' + (toDisable ? '禁用' : '启用') + ' ' + idxSet.size + ' 个 API Keys 吗？')) return;
-
+      if (selectedIndices.size === 0) return;
+      const enabledCount = [...selectedIndices].filter((i) => poolData.geminiKeys[i]?.enabled).length;
+      const toDisable = enabledCount >= selectedIndices.size / 2;
+      if (!confirm('确定批量' + (toDisable ? '禁用' : '启用') + ' ' + selectedIndices.size + ' 个 Key？')) return;
       const updated = stripForUpdate(poolData.geminiKeys).map((k, i) =>
-        idxSet.has(i) ? { ...k, enabled: !toDisable } : k
+        selectedIndices.has(i) ? { ...k, enabled: !toDisable } : k
       );
       try {
         const { res, data } = await saveKeysToPool(updated, 'keys');
         if (res.ok && data.success) {
-          showToast('✓ 已批量' + (toDisable ? '禁用' : '启用') + ' ' + idxSet.size + ' 个 Key', 'success');
+          showToast('批量操作完成', 'success');
           loadPoolDetail();
         } else {
-          showToast('✗ 批量操作失败: ' + (data.message || res.status), 'error');
+          showToast('操作失败: ' + (data.message || res.status), 'error');
         }
       } catch (err) {
-        showToast('✗ 批量操作失败: ' + err.message, 'error');
+        showToast('操作失败: ' + err.message, 'error');
       }
     });
 
     document.getElementById('batchDeleteBtn').addEventListener('click', async () => {
-      const selected = Array.from(document.querySelectorAll('.key-checkbox:checked'));
-      if (selected.length === 0) {
-        showToast('请先选择要删除的 Keys', 'error');
+      if (selectedIndices.size === 0) return;
+      if (selectedIndices.size >= poolData.geminiKeys.length) {
+        alert('池至少需要保留一个 API Key。');
         return;
       }
-      const idxSet = new Set(selected.map((cb) => Number(cb.getAttribute('data-index'))));
-      if (idxSet.size >= poolData.geminiKeys.length) {
-        alert('无法删除所有 API Keys！池至少需要保留一个 Key。');
-        return;
-      }
-      if (!confirm('确定要批量删除 ' + idxSet.size + ' 个 API Keys 吗？\\n\\n此操作不可撤销！')) return;
-
-      const updated = stripForUpdate(poolData.geminiKeys.filter((_, i) => !idxSet.has(i)));
+      if (!confirm('确定删除选中的 ' + selectedIndices.size + ' 个 Key？此操作不可撤销。')) return;
+      const updated = stripForUpdate(poolData.geminiKeys.filter((_, i) => !selectedIndices.has(i)));
       try {
         const { res, data } = await saveKeysToPool(updated, 'keys');
         if (res.ok && data.success) {
-          showToast('✓ 已删除 ' + idxSet.size + ' 个 Key', 'success');
+          showToast('已删除 ' + selectedIndices.size + ' 个 Key', 'success');
           loadPoolDetail();
         } else {
-          showToast('✗ 批量删除失败: ' + (data.message || res.status), 'error');
+          showToast('删除失败: ' + (data.message || res.status), 'error');
         }
       } catch (err) {
-        showToast('✗ 批量删除失败: ' + err.message, 'error');
+        showToast('删除失败: ' + err.message, 'error');
       }
     });
 
     document.getElementById('deleteDisabledBtn').addEventListener('click', async () => {
       const disabledKeys = poolData.geminiKeys.filter((k) => !k.enabled);
-      if (disabledKeys.length === 0) {
-        showToast('没有已禁用的 Key', 'success');
-        return;
-      }
+      if (disabledKeys.length === 0) { showToast('没有已禁用的 Key', 'success'); return; }
       const enabledKeys = poolData.geminiKeys.filter((k) => k.enabled);
-      if (enabledKeys.length === 0) {
-        alert('无法删除所有 API Keys！池至少需要保留一个 Key。');
-        return;
-      }
-      if (!confirm('确定要删除所有 ' + disabledKeys.length + ' 个已禁用的 Key 吗？\\n\\n此操作不可撤销！')) return;
-
+      if (enabledKeys.length === 0) { alert('池至少需要保留一个 API Key。'); return; }
+      if (!confirm('确定删除全部 ' + disabledKeys.length + ' 个已禁用的 Key？')) return;
       try {
         const { res, data } = await saveKeysToPool(stripForUpdate(enabledKeys), 'keys');
         if (res.ok && data.success) {
-          showToast('✓ 已删除 ' + disabledKeys.length + ' 个已禁用的 Key', 'success');
+          showToast('已清理 ' + disabledKeys.length + ' 个禁用 Key', 'success');
           loadPoolDetail();
         } else {
-          showToast('✗ 删除失败: ' + (data.message || res.status), 'error');
+          showToast('清理失败: ' + (data.message || res.status), 'error');
         }
       } catch (err) {
-        showToast('✗ 删除失败: ' + err.message, 'error');
+        showToast('清理失败: ' + err.message, 'error');
       }
     });
 
