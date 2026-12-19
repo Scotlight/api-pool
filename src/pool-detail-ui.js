@@ -66,10 +66,11 @@ export function generatePoolDetailHTML(poolId) {
       color: var(--ink);
       font-weight: 600;
       font-variant-numeric: tabular-nums;
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
-      padding: 1px 7px;
-      border-radius: 5px;
+      background: var(--surface-strong);
+      border: 1px solid var(--glass-border);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 0 1px var(--glass-border-outer);
+      padding: 2px 9px;
+      border-radius: 7px;
     }
     .head-actions {
       display: flex;
@@ -223,37 +224,43 @@ export function generatePoolDetailHTML(poolId) {
       display: inline-flex;
       background: var(--surface-subtle);
       border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 2px;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-radius: 10px;
+      padding: 3px;
       gap: 2px;
     }
     .seg-btn {
       height: 26px;
-      padding: 0 10px;
+      padding: 0 11px;
       border: none;
       background: transparent;
       color: var(--ink-secondary);
       font-family: inherit;
       font-size: 13px;
       font-weight: 500;
-      border-radius: 5px;
+      border-radius: 7px;
       cursor: pointer;
       white-space: nowrap;
-      transition: background-color 0.15s var(--ease), color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+      transition: background-color 0.16s var(--ease), color 0.16s var(--ease), box-shadow 0.16s var(--ease);
     }
     .seg-btn.active {
-      background: var(--surface);
+      background: var(--surface-strong);
       color: var(--ink);
-      box-shadow: var(--shadow-sm);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 1px 4px rgba(15, 23, 42, 0.10);
+    }
+    html.dark .seg-btn.active {
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 2px 6px rgba(0, 0, 0, 0.35);
     }
 
     /* 终端风格代码块 */
     .snippet-panel { display: none; }
     .snippet-panel.active { display: block; }
     .code-shell {
-      border-radius: var(--radius-sm);
+      border-radius: 12px;
       overflow: hidden;
-      border: 1px solid var(--border);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      box-shadow: 0 10px 26px -10px rgba(0, 0, 0, 0.35);
       margin-bottom: 10px;
     }
     .code-shell:last-child { margin-bottom: 0; }

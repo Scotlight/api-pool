@@ -82,13 +82,12 @@ const loginHtml = `<!DOCTYPE html>
       align-items: center;
       justify-content: center;
       padding: 24px;
-      background-image: radial-gradient(var(--border) 1px, transparent 1px);
-      background-size: 24px 24px;
     }
     .login-shell {
       width: 100%;
-      max-width: 368px;
-      padding: 32px 28px;
+      max-width: 382px;
+      padding: 36px 32px;
+      border-radius: 22px;
     }
     .login-brand {
       display: flex;
@@ -433,10 +432,11 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
       color: var(--ink);
       font-weight: 600;
       font-variant-numeric: tabular-nums;
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
-      padding: 1px 8px;
-      border-radius: 5px;
+      background: var(--surface-strong);
+      border: 1px solid var(--glass-border);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 0 1px var(--glass-border-outer);
+      padding: 2px 9px;
+      border-radius: 7px;
     }
     .head-actions {
       display: flex;
@@ -567,7 +567,11 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
       padding: 18px 20px;
       transition: border-color 0.15s var(--ease);
     }
-    .pool-row-card:hover { border-color: var(--border-strong); }
+    .pool-row-card:hover {
+      border-color: var(--glass-border);
+      box-shadow: var(--glass-shadow-hover);
+      transform: translateY(-1.5px);
+    }
     .pool-top {
       display: flex;
       justify-content: space-between;
