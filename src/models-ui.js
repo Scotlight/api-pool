@@ -5,6 +5,7 @@ import {
   BRAND_MARK_SVG,
   ICONS,
   THEME_INIT_SCRIPT,
+  FAVICON_LINKS_HTML,
   BASE_CSS,
   THEME_TOGGLE_JS,
 } from './ui-theme.js';
@@ -16,6 +17,7 @@ export function generateModelsHTML() {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>模型列表 · Gemini Pool</title>
+  ${FAVICON_LINKS_HTML}
   ${THEME_INIT_SCRIPT}
   <style>
     ${BASE_CSS}

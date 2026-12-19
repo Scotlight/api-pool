@@ -9,6 +9,30 @@ export const BRAND_MARK_SVG = `<svg width="19" height="19" viewBox="0 0 24 24" f
   <path d="M7.2 12h9.6M7 11l9.8-4.5M7 13l9.8 4.5"/>
 </svg>`;
 
+// 站点 Favicon（与导航栏品牌图标完全一致：圆角深色渐变底 + 白色三路路由节点）
+export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1d2739"/>
+      <stop offset="100%" stop-color="#0b1220"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="18" fill="url(#g)"/>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="17.25" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="1.5"/>
+  <g transform="translate(14 14) scale(1.5)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="5" cy="12" r="2.2"/>
+    <circle cx="19" cy="6" r="2.2"/>
+    <circle cx="19" cy="12" r="2.2"/>
+    <circle cx="19" cy="18" r="2.2"/>
+    <path d="M7.2 12h9.6M7 11l9.8-4.5M7 13l9.8 4.5"/>
+  </g>
+</svg>`;
+
+export const FAVICON_LINKS_HTML = `<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="shortcut icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" href="/favicon.svg">
+  <meta name="theme-color" content="#0b1220">`;
+
 export const ICONS = {
   sun: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
   moon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,

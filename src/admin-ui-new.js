@@ -12,6 +12,7 @@ import {
   BRAND_MARK_SVG,
   ICONS,
   THEME_INIT_SCRIPT,
+  FAVICON_LINKS_HTML,
   BASE_CSS,
   THEME_TOGGLE_JS,
 } from './ui-theme.js';
@@ -74,6 +75,7 @@ const loginHtml = `<!DOCTYPE html>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>登录 · Gemini Pool</title>
+  ${FAVICON_LINKS_HTML}
   ${THEME_INIT_SCRIPT}
   <style>
     ${BASE_CSS}
@@ -400,6 +402,7 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>控制面板 · Gemini Pool</title>
+  ${FAVICON_LINKS_HTML}
   ${THEME_INIT_SCRIPT}
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <style>

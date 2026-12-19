@@ -27,6 +27,7 @@ import { generateLoginHTML, generateDashboardHTML } from './admin-ui-new.js';
 import { generateCreatePoolHTML } from './pool-create-ui.js';
 import { generatePoolDetailHTML } from './pool-detail-ui.js';
 import { generateModelsHTML } from './models-ui.js';
+import { FAVICON_SVG } from './ui-theme.js';
 import { routeApiRequest, handleGetModels, handleGetModelsDetailsAdmin, handleSyncFreeModels } from './api-handlers.js';
 import { getEnrichedPoolsDashboard } from './pool-manager.js';
 import { getModelCacheStatus } from './model-fetcher.js';
@@ -57,6 +58,17 @@ export default {
       // CORS 预检
       if (method === "OPTIONS") {
         return new Response(null, { status: 204, headers: CORS_HEADERS });
+      }
+
+      // 站点图标
+      if ((path === "/favicon.svg" || path === "/favicon.ico") && method === "GET") {
+        return new Response(FAVICON_SVG, {
+          status: 200,
+          headers: {
+            "Content-Type": "image/svg+xml; charset=utf-8",
+            "Cache-Control": "public, max-age=86400",
+          },
+        });
       }
 
       // 无需鉴权的健康检查接口
