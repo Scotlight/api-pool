@@ -9,5 +9,9 @@
     "deploy": "npx wrangler deploy",
     "dry-run": "npx wrangler deploy --dry-run --outdir dist",
     "test": "node tests/run-tests.mjs"
+  },
+  "devDependencies": {
+    "cf": "^1.2.0",
+    "wrangler": "^4.176.0"
   }
 }
