@@ -8,6 +8,7 @@ import {
   BASE_CSS,
   THEME_TOGGLE_JS,
 } from './ui-theme.js';
+import { FREE_TIER_MODELS } from './constants.js';
 
 export function generateCreatePoolHTML() {
   return `<!DOCTYPE html>
@@ -176,8 +177,60 @@ export function generateCreatePoolHTML() {
       font-weight: 600;
       margin-bottom: 10px;
     }
+    .tier-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .tier-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--surface-subtle);
+      border: 1.5px solid var(--border);
+      cursor: pointer;
+      transition: background-color 0.16s var(--ease), border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
+    }
+    .tier-card:hover { border-color: var(--border-strong); }
+    .tier-card input { position: absolute; opacity: 0; pointer-events: none; }
+    .tier-card.selected {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+    .tier-card-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .tier-card-desc {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      line-height: 1.4;
+    }
+    .tier-tag {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 6px;
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+    .tier-tag.paid {
+      background: var(--surface-strong);
+      color: var(--ink-secondary);
+    }
     @media (max-width: 560px) {
       .form-panel { padding: 20px 16px; }
+      .tier-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -236,9 +289,34 @@ export function generateCreatePoolHTML() {
 
         <div class="form-section">
           <div class="field">
-            <label class="field-label" for="allowedModels">允许的模型（可选）</label>
-            <textarea class="textarea mono" id="allowedModels" rows="3" placeholder="留空表示允许全部模型，或每行一个模型名：&#10;gemini-2.5-flash&#10;gemini-2.5-pro"></textarea>
-            <p class="field-help">填写后，OpenAI 兼容接口和原生透传接口都只会放行列表内的模型。</p>
+            <label class="field-label">池层级</label>
+            <div class="tier-grid" role="radiogroup" aria-label="选择池层级">
+              <label class="tier-card selected" id="tierFreeCard">
+                <input type="radio" name="poolTier" value="free" checked>
+                <span class="tier-card-title">
+                  <span>全为免费层级</span>
+                  <span class="tier-tag">推荐</span>
+                </span>
+                <span class="tier-card-desc">自动仅放行每日可免费调用的模型（如 helium、hydrogen、3.8-flash、gemma-4 等），拦截 Pro / Carbon / Neon / 生图等付费模型。</span>
+              </label>
+              <label class="tier-card" id="tierPaidCard">
+                <input type="radio" name="poolTier" value="paid">
+                <span class="tier-card-title">
+                  <span>付费层级</span>
+                  <span class="tier-tag paid">全模型</span>
+                </span>
+                <span class="tier-card-desc">放行全部模型（包含 Carbon、Neon、Pro、生图、Lyria 等），仍可通过下方白名单手动限定。</span>
+              </label>
+            </div>
+            <p class="field-help" id="tierHint">已内置 ${FREE_TIER_MODELS.length} 个官方免费层级模型（依据 Google 官方 pricing 文档核对），无需手动挑选。</p>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <div class="field">
+            <label class="field-label" for="allowedModels">额外限定模型（可选）</label>
+            <textarea class="textarea mono" id="allowedModels" rows="3" placeholder="留空即可：免费层级自动仅允许免费模型，付费层级允许全部模型"></textarea>
+            <p class="field-help">填写后将在当前层级规则之上继续收紧白名单。</p>
           </div>
 
           <label class="switch-row" for="poolEnabled">
@@ -366,6 +444,20 @@ export function generateCreatePoolHTML() {
         : lines.length + ' 行（去重后 ' + unique + ' 个）';
     });
 
+    // 层级选择交互
+    const tierFreeCard = document.getElementById('tierFreeCard');
+    const tierPaidCard = document.getElementById('tierPaidCard');
+    const tierHint = document.getElementById('tierHint');
+    function syncTierUI() {
+      const val = document.querySelector('input[name="poolTier"]:checked')?.value || 'free';
+      tierFreeCard.classList.toggle('selected', val === 'free');
+      tierPaidCard.classList.toggle('selected', val === 'paid');
+      tierHint.textContent = val === 'free'
+        ? '已内置 ${FREE_TIER_MODELS.length} 个官方免费层级模型（依据 Google 官方 pricing 文档核对），/v1/models 也会自动只返回免费模型。'
+        : '付费层级默认放行上游全部模型，可在下方白名单中按需限制。';
+    }
+    document.querySelectorAll('input[name="poolTier"]').forEach((r) => r.addEventListener('change', syncTierUI));
+
     document.getElementById('createPoolForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       hideError();
@@ -373,6 +465,7 @@ export function generateCreatePoolHTML() {
       const poolName = document.getElementById('poolName').value.trim();
       const poolDescription = document.getElementById('poolDescription').value.trim();
       const poolEnabled = document.getElementById('poolEnabled').checked;
+      const poolTier = document.querySelector('input[name="poolTier"]:checked')?.value || 'free';
       const keyLines = keysInput.value.trim().split('\\n').map((l) => l.trim()).filter(Boolean);
 
       if (!poolName) { showError('请输入池名称'); return; }
@@ -392,6 +485,7 @@ export function generateCreatePoolHTML() {
       const poolData = {
         name: poolName,
         description: poolDescription,
+        tier: poolTier,
         geminiKeys: keyLines.map((key) => ({ key, enabled: true, weight: 1 })),
         allowedModels,
         enabled: poolEnabled,

@@ -326,6 +326,7 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
             <div class="pool-top">
               <div class="pool-identity">
                 <a class="pool-title" href="/admin/pools/${encodeURIComponent(pool.id)}">${poolNameSafe}</a>
+                <span class="tier-badge ${pool.tier === 'free' ? 'free' : ''}">${pool.tier === 'free' ? '免费层级' : '付费层级'}</span>
                 <span class="pool-state ${pool.enabled ? 'txt-ok' : 'txt-off'}">
                   <i class="dot ${pool.enabled ? 'dot-healthy' : 'dot-disabled'}"></i>${pool.enabled ? '运行中' : '已停用'}
                 </span>
@@ -601,6 +602,20 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
       gap: 6px;
       font-size: 13px;
       font-weight: 500;
+    }
+    .tier-badge {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      color: var(--ink-secondary);
+      border: 1px solid var(--border);
+    }
+    .tier-badge.free {
+      background: var(--ok-soft);
+      color: var(--ok);
+      border-color: transparent;
     }
     .pool-id {
       font-size: 13px;

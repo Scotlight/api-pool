@@ -626,6 +626,17 @@ export function generatePoolDetailHTML(poolId) {
           </div>
 
           <div class="models-section">
+            <div class="card-title-row" style="margin-bottom: 6px;">
+              <span class="field-label" style="margin: 0;">计费层级</span>
+              <div class="segmented" role="radiogroup" aria-label="切换池计费层级">
+                <button type="button" class="seg-btn" id="tierFreeBtn" data-tier="free">免费层级</button>
+                <button type="button" class="seg-btn" id="tierPaidBtn" data-tier="paid">付费层级</button>
+              </div>
+            </div>
+            <p id="tierDescText" style="font-size: 13px; color: var(--ink-muted);"></p>
+          </div>
+
+          <div class="models-section">
             <div class="card-title-row" style="margin-bottom: 4px;">
               <span class="field-label" style="margin: 0;">允许的模型</span>
               <button type="button" class="btn btn-ghost btn-sm" id="toggleModelEditorBtn">编辑</button>
@@ -985,6 +996,12 @@ export function generatePoolDetailHTML(poolId) {
       }
 
       document.getElementById('authKey').textContent = poolData.authKey || '';
+      const isFree = poolData.tier === 'free';
+      document.getElementById('tierFreeBtn').classList.toggle('active', isFree);
+      document.getElementById('tierPaidBtn').classList.toggle('active', !isFree);
+      document.getElementById('tierDescText').textContent = isFree
+        ? '仅放行每日可免费调用的模型，自动拦截付费模型。'
+        : '放行全部模型（可配合下方白名单手动限定）。';
       updateStatsDisplay();
       renderSnippets();
       renderKeys();
@@ -1244,9 +1261,13 @@ export function generatePoolDetailHTML(poolId) {
     function renderModelsDisplay() {
       const el = document.getElementById('modelsList');
       const allowed = poolData.allowedModels || [];
-      el.innerHTML = allowed.length === 0
-        ? '<span style="font-size: 13px; color: var(--ok); font-weight: 500;">允许全部模型</span>'
-        : allowed.map((m) => '<span class="model-item">' + escapeHtml(m) + '</span>').join('');
+      if (allowed.length === 0) {
+        el.innerHTML = poolData.tier === 'free'
+          ? '<span style="font-size: 13px; color: var(--ok); font-weight: 500;">自动仅放行免费层级模型</span>'
+          : '<span style="font-size: 13px; color: var(--ok); font-weight: 500;">允许全部模型</span>';
+      } else {
+        el.innerHTML = allowed.map((m) => '<span class="model-item">' + escapeHtml(m) + '</span>').join('');
+      }
     }
 
     function renderModelCheckboxes(query = '') {
@@ -1378,6 +1399,36 @@ export function generatePoolDetailHTML(poolId) {
       } catch (err) {
         showToast('删除失败: ' + err.message, 'error');
       }
+    });
+
+    // 层级切换
+    document.querySelectorAll('[data-tier]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const nextTier = btn.getAttribute('data-tier');
+        if (!nextTier || nextTier === (poolData.tier === 'free' ? 'free' : 'paid')) return;
+        const msg = nextTier === 'free'
+          ? '切换为「免费层级」后，将自动拦截所有付费模型（Pro / Carbon / Neon / 生图 / Lyria 等）。确定切换？'
+          : '切换为「付费层级」后，将允许调用全部模型（仍受下方白名单约束）。确定切换？';
+        if (!confirm(msg)) return;
+        try {
+          const res = await fetch('/api/pools/' + encodeURIComponent(POOL_ID), {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tier: nextTier }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.success) {
+            poolData.tier = nextTier;
+            renderPoolDetail();
+            renderModelsDisplay();
+            showToast('已切换为' + (nextTier === 'free' ? '免费层级' : '付费层级'), 'success');
+          } else {
+            showToast('切换失败: ' + (data.message || res.status), 'error');
+          }
+        } catch (err) {
+          showToast('切换失败: ' + err.message, 'error');
+        }
+      });
     });
 
     // 接入示例 tabs

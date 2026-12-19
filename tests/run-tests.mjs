@@ -727,4 +727,87 @@ await test('Native passthrough supports ?key=sk-pool-... auth, strips client key
   }
 });
 
+// 6. Free-tier pool automatically allows free models and blocks paid-only models
+await test('Free-tier pool auto-allows free models and blocks paid-only models on both protocols', async () => {
+  clearCache();
+  clearLocalCooldownCache();
+  const env = makeEnv();
+
+  const loginRes = await worker.fetch(new Request('https://example.com/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: env.ADMIN_PASSWORD }),
+  }), env);
+  const cookie = loginRes.headers.get('Set-Cookie').split(';')[0];
+
+  const createRes = await worker.fetch(new Request('https://example.com/api/pools', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    body: JSON.stringify({
+      name: 'Free Only Pool',
+      tier: 'free',
+      geminiKeys: ['AIzaSyFREE_KEY_00000000000000000001'],
+    }),
+  }), env);
+  const { pool } = await createRes.json();
+  assert.equal(pool.tier, 'free');
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }],
+    usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+  try {
+    // Paid-only model rejected on OpenAI endpoint
+    const blockedOai = await worker.fetch(new Request('https://example.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pool.authKey}` },
+      body: JSON.stringify({ model: 'gemini-4-carbon', messages: [{ role: 'user', content: 'hi' }] }),
+    }), env);
+    assert.equal(blockedOai.status, 403);
+    const errBody = await blockedOai.json();
+    assert.ok(errBody.error.message.includes('免费层级'));
+
+    // Paid-only image model rejected on native passthrough
+    const blockedNative = await worker.fetch(new Request(`https://example.com/v1beta/models/gemini-3-pro-image:generateContent?key=${pool.authKey}`, {
+      method: 'POST',
+      body: JSON.stringify({ contents: [] }),
+    }), env);
+    assert.equal(blockedNative.status, 403);
+
+    // Free model allowed on OpenAI endpoint
+    const okFree = await worker.fetch(new Request('https://example.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pool.authKey}` },
+      body: JSON.stringify({ model: 'gemini-3.8-flash', messages: [{ role: 'user', content: 'hi' }] }),
+    }), env);
+    assert.equal(okFree.status, 200);
+
+    // Gemma 4 allowed on native passthrough
+    const okGemma = await worker.fetch(new Request(`https://example.com/v1beta/models/gemma-4-31b-it:generateContent?key=${pool.authKey}`, {
+      method: 'POST',
+      body: JSON.stringify({ contents: [] }),
+    }), env);
+    assert.equal(okGemma.status, 200);
+
+    // Switching tier to paid unlocks gemini-4-carbon
+    const switchRes = await worker.fetch(new Request(`https://example.com/api/pools/${pool.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ tier: 'paid' }),
+    }), env);
+    assert.equal(switchRes.status, 200);
+
+    const okAfterSwitch = await worker.fetch(new Request('https://example.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pool.authKey}` },
+      body: JSON.stringify({ model: 'gemini-4-carbon', messages: [{ role: 'user', content: 'hi' }] }),
+    }), env);
+    assert.equal(okAfterSwitch.status, 200);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 console.log(`\nFinished: ${passed} passed${process.exitCode ? ' (with failures)' : ''}.`);

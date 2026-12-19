@@ -41,15 +41,105 @@ export const KV_KEYS = {
   SESSION_SECRET: "session_secret",
 };
 
-// 备用 Gemini 模型列表（当动态拉取全部失败时兜底）
-export const ALL_GEMINI_MODELS = [
-  "gemini-2.5-pro",
+// 池计费层级
+export const POOL_TIERS = {
+  FREE: "free",
+  PAID: "paid",
+};
+
+// 免费层级模型白名单（依据 Google Gemini API 官方 pricing 文档 2026-12 核对，均标注 Free of charge）
+export const FREE_TIER_MODELS = [
+  // Gemini 4 / 新一代免费旗舰与主力
+  "gemini-helium",
+  "gemini-4-hydrogen",
+  // Gemini 3.x 免费文本/多模态
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.1-flash-lite-preview",
+  "gemini-3-flash-preview",
+  // Gemini 2.5 免费文本/多模态
   "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
-  "gemini-2.0-flash",
-  "gemini-2.0-flash-lite",
-  "gemini-1.5-pro",
-  "gemini-1.5-flash",
+  // 指向免费 Flash/Lite 系列的动态别名
+  "gemini-flash-latest",
+  "gemini-flash-lite-latest",
+  // 免费 TTS 语音合成
+  "gemini-3.8-flash-tts",
+  "gemini-3.8-flash-lite-tts",
+  "gemini-3.1-flash-tts-preview",
+  "gemini-2.5-flash-preview-tts",
+  // 免费语音转写
+  "gemini-3.5-transcribe",
+  "gemini-3.5-transcribe-live",
+  "gemini-transcribe-1",
+  "gemini-transcribe-live-1",
+  // 免费 Live / Decision / Robotics
+  "gemini-live-1",
+  "gemini-live-duplex-1",
+  "gemini-4-live",
+  "gemini-4-live-translate",
+  "gemini-3.8-live",
+  "gemini-3.8-live-extended-thinking",
+  "gemini-3.1-flash-live-preview",
+  "gemini-3.5-live-translate-preview",
+  "gemini-2.5-flash-native-audio-preview-12-2025",
+  "gemini-decision-1",
+  "gemini-decision-2",
+  "gemini-robotics-er-2-preview",
+  "gemini-robotics-er-2-streaming-preview",
+  // 免费向量嵌入
+  "gemini-embedding-001",
+  "gemini-embedding-2",
+  // Gemma 开源系列（仅提供免费层级）
+  "gemma-4-26b-a4b-it",
+  "gemma-4-31b-it",
+];
+
+const FREE_TIER_MODEL_SET = new Set(FREE_TIER_MODELS);
+
+// 明确仅限付费层级的模型匹配规则（兜底拦截新出的付费变体）
+export const PAID_ONLY_PATTERNS = [
+  /^gemini-4-(carbon|neon|argon)\b/i,
+  /^gemini-\d+(?:\.\d+)?-pro(?!-preview-tts-free)/i,
+  /^gemini-pro-latest$/i,
+  /-image(?:-|$)/i,
+  /nano-banana/i,
+  /^gemini-omni-/i,
+  /^lyria-/i,
+  /^antigravity-/i,
+  /computer-use/i,
+  /^genie-/i,
+];
+
+/**
+ * 判断模型是否属于 Google Gemini API 免费层级（每日可免费调用）
+ * @param {string} modelId
+ * @returns {boolean}
+ */
+export function isFreeTierModel(modelId) {
+  const id = String(modelId || "").trim().replace(/^models\//, "").toLowerCase();
+  if (!id) return false;
+  if (PAID_ONLY_PATTERNS.some((re) => re.test(id))) return false;
+  if (FREE_TIER_MODEL_SET.has(id)) return true;
+  if (id.startsWith("gemma-")) return true;
+  return false;
+}
+
+// 备用 Gemini 模型列表（当动态拉取全部失败时兜底）
+export const ALL_GEMINI_MODELS = [
+  "gemini-helium",
+  "gemini-4-hydrogen",
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3-flash-preview",
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemma-4-31b-it",
+  "gemma-4-26b-a4b-it",
 ];
 
 // HTTP 状态码

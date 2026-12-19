@@ -15,7 +15,7 @@ import {
   validatePoolConfig,
 } from './pool-manager.js';
 import { jsonResponse, errorResponse, obfuscateKey, Logger } from './utils.js';
-import { HTTP_STATUS, ERROR_TYPES } from './constants.js';
+import { HTTP_STATUS, ERROR_TYPES, isFreeTierModel, FREE_TIER_MODELS } from './constants.js';
 import { getGeminiModelsFromPool, getModelCacheStatus } from './model-fetcher.js';
 import { extractAuthKey, findPoolByAuthKey, isModelAllowed } from './routing.js';
 
@@ -272,7 +272,12 @@ export async function handleGetModelsDetailsAdmin(env, forceRefresh = false) {
     const models = await getGeminiModelsFromPool(allGeminiKeys, forceRefresh);
     return jsonResponse({
       success: true,
-      models,
+      models: models.map((m) => ({
+        ...m,
+        isFree: isFreeTierModel(m.id),
+      })),
+      freeTierCount: models.filter((m) => isFreeTierModel(m.id)).length,
+      knownFreeListCount: FREE_TIER_MODELS.length,
       cache: getModelCacheStatus(),
     });
   } catch (error) {

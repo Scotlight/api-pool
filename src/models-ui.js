@@ -182,6 +182,15 @@ export function generateModelsHTML() {
       color: var(--ink);
     }
     .copy-inline.copied { color: var(--ok); }
+    .tier-pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+    .tier-pill.free { background: var(--ok-soft); color: var(--ok); }
+    .tier-pill.paid { background: var(--surface-subtle); color: var(--ink-muted); border: 1px solid var(--border); }
     .model-desc {
       font-size: 13px;
       color: var(--ink-secondary);
@@ -319,6 +328,7 @@ export function generateModelsHTML() {
     <div class="toolbar">
       <div class="segmented" role="tablist" aria-label="按模型类型筛选">
         <button type="button" class="seg-btn active" data-cat="all">全部</button>
+        <button type="button" class="seg-btn" data-cat="free">仅免费</button>
         <button type="button" class="seg-btn" data-cat="gemini">Gemini</button>
         <button type="button" class="seg-btn" data-cat="gemma">Gemma</button>
         <button type="button" class="seg-btn" data-cat="tts">TTS 语音</button>
@@ -422,7 +432,8 @@ export function generateModelsHTML() {
       const q = document.getElementById('searchInput').value.trim().toLowerCase();
       const filtered = allModels.filter((m) => {
         const cat = classifyModel(m);
-        if (activeCat !== 'all' && cat !== activeCat) return false;
+        if (activeCat === 'free' && !m.isFree) return false;
+        if (activeCat !== 'all' && activeCat !== 'free' && cat !== activeCat) return false;
         if (!q) return true;
         return (
           String(m.id || '').toLowerCase().includes(q) ||
@@ -463,7 +474,10 @@ export function generateModelsHTML() {
                 '<div class="model-id">' + idSafe + '</div>' +
                 (m.displayName && m.displayName !== m.id ? '<div class="model-display">' + nameSafe + '</div>' : '') +
               '</div>' +
-              '<button type="button" class="copy-inline js-copy-model" data-id="' + idSafe + '" title="复制模型 ID" aria-label="复制模型 ID">' + COPY_ICON + '</button>' +
+              '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
+                '<span class="tier-pill ' + (m.isFree ? 'free' : 'paid') + '">' + (m.isFree ? '免费' : '付费') + '</span>' +
+                '<button type="button" class="copy-inline js-copy-model" data-id="' + idSafe + '" title="复制模型 ID" aria-label="复制模型 ID">' + COPY_ICON + '</button>' +
+              '</div>' +
             '</div>' +
             (descSafe ? '<p class="model-desc" title="' + descSafe + '">' + descSafe + '</p>' : '') +
             '<div class="model-meta">' +

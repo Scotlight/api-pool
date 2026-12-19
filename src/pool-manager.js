@@ -24,7 +24,7 @@ import {
   formatResetTimes,
   Logger,
 } from './utils.js';
-import { COOLDOWN_REASONS, GLOBAL_MODEL_KEY } from './constants.js';
+import { COOLDOWN_REASONS, GLOBAL_MODEL_KEY, POOL_TIERS } from './constants.js';
 import { summarizePoolCooldowns, clearLocalCooldownCache } from './failover.js';
 
 /**
@@ -100,10 +100,13 @@ export async function createPool(env, config) {
     ? [...new Set(config.allowedModels.map(normalizeModelName).filter(Boolean))]
     : [];
 
+  const tier = config.tier === POOL_TIERS.FREE ? POOL_TIERS.FREE : POOL_TIERS.PAID;
+
   const pool = {
     id: poolId,
     name: config.name.trim(),
     description: String(config.description || '').trim(),
+    tier,
     authKey,
     geminiKeys,
     allowedModels,
@@ -257,6 +260,9 @@ export async function updatePool(env, poolId, updates) {
 
   if (updates.name !== undefined) pool.name = String(updates.name).trim();
   if (updates.description !== undefined) pool.description = String(updates.description).trim();
+  if (updates.tier !== undefined) {
+    pool.tier = updates.tier === POOL_TIERS.FREE ? POOL_TIERS.FREE : POOL_TIERS.PAID;
+  }
   if (updates.enabled !== undefined) pool.enabled = Boolean(updates.enabled);
   if (updates.allowedModels !== undefined && Array.isArray(updates.allowedModels)) {
     pool.allowedModels = [...new Set(updates.allowedModels.map(normalizeModelName).filter(Boolean))];

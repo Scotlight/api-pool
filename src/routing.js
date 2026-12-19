@@ -2,7 +2,7 @@
 // 处理请求路由、authKey 提取与验证、模型允许检查
 
 import { loadAuthKeyMapping, loadPoolConfig } from './d1-storage.js';
-import { HTTP_STATUS, ERROR_TYPES } from './constants.js';
+import { HTTP_STATUS, ERROR_TYPES, POOL_TIERS, isFreeTierModel } from './constants.js';
 import { normalizeModelName } from './utils.js';
 
 /**
@@ -86,18 +86,32 @@ export async function findPoolByAuthKey(env, authKey) {
 }
 
 /**
- * 检查模型是否被池允许（忽略 models/ 前缀）
+ * 检查模型是否被池允许（忽略 models/ 前缀；免费层级池自动拦截付费模型）
  * @param {Object} pool
  * @param {string} modelName
  * @returns {boolean}
  */
 export function isModelAllowed(pool, modelName) {
+  const requested = normalizeModelName(modelName);
+  if (pool.tier === POOL_TIERS.FREE && !isFreeTierModel(requested)) {
+    return false;
+  }
   if (!pool.allowedModels || pool.allowedModels.length === 0) {
     return true;
   }
 
-  const requested = normalizeModelName(modelName);
   return pool.allowedModels.some((allowed) => normalizeModelName(allowed) === requested);
+}
+
+/**
+ * 获取模型被拒绝的具体原因
+ */
+export function getModelBlockReason(pool, modelName) {
+  const requested = normalizeModelName(modelName);
+  if (pool.tier === POOL_TIERS.FREE && !isFreeTierModel(requested)) {
+    return `模型 ${requested} 属于付费层级或暂未列入免费清单，当前池为「免费层级」模式，已自动拦截`;
+  }
+  return `模型 ${modelName} 不在该池的允许列表中`;
 }
 
 /**
@@ -133,7 +147,7 @@ export async function routeRequest(env, authKey, modelName) {
   if (modelName && !isModelAllowed(pool, modelName)) {
     return {
       success: false,
-      error: `模型 ${modelName} 不在该池的允许列表中`,
+      error: getModelBlockReason(pool, modelName),
       errorType: ERROR_TYPES.MODEL_NOT_ALLOWED,
       statusCode: HTTP_STATUS.FORBIDDEN,
     };
