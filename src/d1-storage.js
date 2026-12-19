@@ -90,13 +90,62 @@ export async function initializeDatabase(db) {
           value TEXT NOT NULL,
           updated_at INTEGER NOT NULL
         )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS model_stats (
+          pool_id TEXT NOT NULL,
+          model TEXT NOT NULL,
+          total_requests INTEGER NOT NULL DEFAULT 0,
+          success_requests INTEGER NOT NULL DEFAULT 0,
+          failed_requests INTEGER NOT NULL DEFAULT 0,
+          error_429_count INTEGER NOT NULL DEFAULT 0,
+          error_5xx_count INTEGER NOT NULL DEFAULT 0,
+          prompt_tokens INTEGER NOT NULL DEFAULT 0,
+          completion_tokens INTEGER NOT NULL DEFAULT 0,
+          total_tokens INTEGER NOT NULL DEFAULT 0,
+          total_latency_ms INTEGER NOT NULL DEFAULT 0,
+          last_used_at INTEGER,
+          PRIMARY KEY (pool_id, model)
+        )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS request_logs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          timestamp INTEGER NOT NULL,
+          pool_id TEXT NOT NULL,
+          key_id TEXT NOT NULL,
+          model TEXT NOT NULL,
+          protocol TEXT NOT NULL DEFAULT 'openai',
+          is_stream INTEGER NOT NULL DEFAULT 0,
+          status_code INTEGER NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 1,
+          prompt_tokens INTEGER NOT NULL DEFAULT 0,
+          completion_tokens INTEGER NOT NULL DEFAULT 0,
+          total_tokens INTEGER NOT NULL DEFAULT 0,
+          latency_ms INTEGER NOT NULL DEFAULT 0,
+          error_summary TEXT DEFAULT ''
+        )`),
         db.prepare(`CREATE INDEX IF NOT EXISTS idx_pools_updated ON pools(updated_at DESC)`),
         db.prepare(`CREATE INDEX IF NOT EXISTS idx_auth_pool ON auth_mappings(pool_id)`),
         db.prepare(`CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)`),
         db.prepare(`CREATE INDEX IF NOT EXISTS idx_cooldowns_until ON key_cooldowns(cooldown_until)`),
         db.prepare(`CREATE INDEX IF NOT EXISTS idx_cooldowns_pool ON key_cooldowns(pool_id)`),
         db.prepare(`CREATE INDEX IF NOT EXISTS idx_usage_pool_minute ON usage_buckets(pool_id, bucket_minute DESC)`),
+        db.prepare(`CREATE INDEX IF NOT EXISTS idx_model_stats_pool ON model_stats(pool_id)`),
+        db.prepare(`CREATE INDEX IF NOT EXISTS idx_logs_ts ON request_logs(timestamp DESC)`),
+        db.prepare(`CREATE INDEX IF NOT EXISTS idx_logs_pool_ts ON request_logs(pool_id, timestamp DESC)`),
       ]);
+
+      // 平滑升级旧库新增列（已存在时忽略错误，零停机零数据丢失）
+      const migrations = [
+        'ALTER TABLE usage_buckets ADD COLUMN prompt_tokens INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE usage_buckets ADD COLUMN completion_tokens INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE key_stats ADD COLUMN total_latency_ms INTEGER NOT NULL DEFAULT 0',
+      ];
+      for (const sql of migrations) {
+        try {
+          await db.prepare(sql).run();
+        } catch {
+          // column already exists
+        }
+      }
+
       Logger.info('D1 数据库初始化成功');
     } catch (error) {
       dbInitPromise = null;
@@ -193,6 +242,8 @@ export async function deletePoolConfig(env, poolId) {
     env.DB.prepare('DELETE FROM key_cooldowns WHERE pool_id = ?').bind(poolId),
     env.DB.prepare('DELETE FROM key_stats WHERE pool_id = ?').bind(poolId),
     env.DB.prepare('DELETE FROM usage_buckets WHERE pool_id = ?').bind(poolId),
+    env.DB.prepare('DELETE FROM model_stats WHERE pool_id = ?').bind(poolId),
+    env.DB.prepare('DELETE FROM request_logs WHERE pool_id = ?').bind(poolId),
   ]);
   poolsCache = null;
   authMappingCache = null;
@@ -377,16 +428,21 @@ export async function cleanupExpiredRecords(env, now = Date.now()) {
       env.DB.prepare('DELETE FROM key_cooldowns WHERE cooldown_until < ?').bind(now - 60 * 60 * 1000),
       env.DB.prepare('DELETE FROM usage_buckets WHERE bucket_minute < ?').bind(cutoffMinute),
       env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now),
+      env.DB.prepare('DELETE FROM request_logs WHERE id NOT IN (SELECT id FROM request_logs ORDER BY id DESC LIMIT 500)'),
     ]);
   } catch (error) {
     Logger.warn('惰性清理过期记录失败:', error);
   }
 }
 
-// ==================== 原子统计表（key_stats & usage_buckets） ====================
+// ==================== 原子统计表（key_stats / usage_buckets / model_stats / request_logs） ====================
 export async function recordRequestOutcome(env, {
   poolId,
   keyId,
+  model = '',
+  protocol = 'openai',
+  isStream = false,
+  attempts = 1,
   success,
   statusCode = 0,
   isRateLimit = false,
@@ -394,22 +450,26 @@ export async function recordRequestOutcome(env, {
   promptTokens = 0,
   completionTokens = 0,
   totalTokens = 0,
+  latencyMs = 0,
   lastError = '',
+  writeLog = true,
 }) {
   await initializeDatabase(env.DB);
   const now = Date.now();
   const bucketMinute = Math.floor(now / 60000);
   const computedTotal = totalTokens || (promptTokens + completionTokens);
+  const safeLatency = Math.max(0, Math.round(Number(latencyMs) || 0));
   const safeError = success ? '' : String(lastError || '').slice(0, 300);
+  const modelKey = model || 'unknown';
 
-  await env.DB.batch([
+  const stmts = [
     env.DB.prepare(`
       INSERT INTO key_stats (
         pool_id, key_id, total_requests, success_requests, failed_requests,
         error_429_count, error_5xx_count, prompt_tokens, completion_tokens,
-        total_tokens, last_used_at, last_status_code, last_error
+        total_tokens, total_latency_ms, last_used_at, last_status_code, last_error
       )
-      VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(pool_id, key_id) DO UPDATE SET
         total_requests = key_stats.total_requests + 1,
         success_requests = key_stats.success_requests + excluded.success_requests,
@@ -419,6 +479,7 @@ export async function recordRequestOutcome(env, {
         prompt_tokens = key_stats.prompt_tokens + excluded.prompt_tokens,
         completion_tokens = key_stats.completion_tokens + excluded.completion_tokens,
         total_tokens = key_stats.total_tokens + excluded.total_tokens,
+        total_latency_ms = key_stats.total_latency_ms + excluded.total_latency_ms,
         last_used_at = excluded.last_used_at,
         last_status_code = excluded.last_status_code,
         last_error = excluded.last_error
@@ -432,22 +493,88 @@ export async function recordRequestOutcome(env, {
       promptTokens,
       completionTokens,
       computedTotal,
+      safeLatency,
       now,
       statusCode,
       safeError
     ),
     env.DB.prepare(`
-      INSERT INTO usage_buckets (pool_id, bucket_minute, requests, success_requests, failed_requests, tokens)
-      VALUES (?, ?, 1, ?, ?, ?)
+      INSERT INTO usage_buckets (pool_id, bucket_minute, requests, success_requests, failed_requests, prompt_tokens, completion_tokens, tokens)
+      VALUES (?, ?, 1, ?, ?, ?, ?, ?)
       ON CONFLICT(pool_id, bucket_minute) DO UPDATE SET
         requests = usage_buckets.requests + 1,
         success_requests = usage_buckets.success_requests + excluded.success_requests,
         failed_requests = usage_buckets.failed_requests + excluded.failed_requests,
+        prompt_tokens = usage_buckets.prompt_tokens + excluded.prompt_tokens,
+        completion_tokens = usage_buckets.completion_tokens + excluded.completion_tokens,
         tokens = usage_buckets.tokens + excluded.tokens
-    `).bind(poolId, bucketMinute, success ? 1 : 0, success ? 0 : 1, computedTotal),
-  ]);
+    `).bind(poolId, bucketMinute, success ? 1 : 0, success ? 0 : 1, promptTokens, completionTokens, computedTotal),
+  ];
 
-  // Trigger occasional lazy cleanup
+  if (model) {
+    stmts.push(
+      env.DB.prepare(`
+        INSERT INTO model_stats (
+          pool_id, model, total_requests, success_requests, failed_requests,
+          error_429_count, error_5xx_count, prompt_tokens, completion_tokens,
+          total_tokens, total_latency_ms, last_used_at
+        )
+        VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(pool_id, model) DO UPDATE SET
+          total_requests = model_stats.total_requests + 1,
+          success_requests = model_stats.success_requests + excluded.success_requests,
+          failed_requests = model_stats.failed_requests + excluded.failed_requests,
+          error_429_count = model_stats.error_429_count + excluded.error_429_count,
+          error_5xx_count = model_stats.error_5xx_count + excluded.error_5xx_count,
+          prompt_tokens = model_stats.prompt_tokens + excluded.prompt_tokens,
+          completion_tokens = model_stats.completion_tokens + excluded.completion_tokens,
+          total_tokens = model_stats.total_tokens + excluded.total_tokens,
+          total_latency_ms = model_stats.total_latency_ms + excluded.total_latency_ms,
+          last_used_at = excluded.last_used_at
+      `).bind(
+        poolId,
+        modelKey,
+        success ? 1 : 0,
+        success ? 0 : 1,
+        isRateLimit ? 1 : 0,
+        isServerError ? 1 : 0,
+        promptTokens,
+        completionTokens,
+        computedTotal,
+        safeLatency,
+        now
+      )
+    );
+  }
+
+  if (writeLog) {
+    stmts.push(
+      env.DB.prepare(`
+        INSERT INTO request_logs (
+          timestamp, pool_id, key_id, model, protocol, is_stream,
+          status_code, attempts, prompt_tokens, completion_tokens,
+          total_tokens, latency_ms, error_summary
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).bind(
+        now,
+        poolId,
+        keyId,
+        modelKey,
+        protocol,
+        isStream ? 1 : 0,
+        statusCode,
+        attempts,
+        promptTokens,
+        completionTokens,
+        computedTotal,
+        safeLatency,
+        safeError
+      )
+    );
+  }
+
+  await env.DB.batch(stmts);
   await cleanupExpiredRecords(env, now);
 }
 
@@ -456,7 +583,7 @@ export async function getPoolKeyStats(env, poolId) {
   const result = await env.DB.prepare(`
     SELECT key_id, total_requests, success_requests, failed_requests,
            error_429_count, error_5xx_count, prompt_tokens, completion_tokens,
-           total_tokens, last_used_at, last_status_code, last_error
+           total_tokens, total_latency_ms, last_used_at, last_status_code, last_error
     FROM key_stats
     WHERE pool_id = ?
   `).bind(poolId).all();
@@ -468,10 +595,111 @@ export async function getPoolKeyStats(env, poolId) {
   return map;
 }
 
+export async function getPoolModelStats(env, poolId) {
+  await initializeDatabase(env.DB);
+  try {
+    const result = await env.DB.prepare(`
+      SELECT model, total_requests, success_requests, failed_requests,
+             error_429_count, error_5xx_count, prompt_tokens, completion_tokens,
+             total_tokens, total_latency_ms, last_used_at
+      FROM model_stats
+      WHERE pool_id = ?
+      ORDER BY total_tokens DESC, total_requests DESC
+    `).bind(poolId).all();
+    return result.results || [];
+  } catch (err) {
+    Logger.warn('查询 model_stats 失败:', err.message);
+    return [];
+  }
+}
+
+export async function getGlobalModelStats(env) {
+  await initializeDatabase(env.DB);
+  try {
+    const result = await env.DB.prepare(`
+      SELECT model,
+             SUM(total_requests) AS total_requests,
+             SUM(success_requests) AS success_requests,
+             SUM(failed_requests) AS failed_requests,
+             SUM(error_429_count) AS error_429_count,
+             SUM(error_5xx_count) AS error_5xx_count,
+             SUM(prompt_tokens) AS prompt_tokens,
+             SUM(completion_tokens) AS completion_tokens,
+             SUM(total_tokens) AS total_tokens,
+             SUM(total_latency_ms) AS total_latency_ms,
+             MAX(last_used_at) AS last_used_at
+      FROM model_stats
+      GROUP BY model
+      ORDER BY total_tokens DESC, total_requests DESC
+      LIMIT 20
+    `).all();
+    return result.results || [];
+  } catch (err) {
+    Logger.warn('查询全局 model_stats 失败:', err.message);
+    return [];
+  }
+}
+
+export async function getRequestLogs(env, { poolId = '', model = '', status = 'all', protocol = 'all', limit = 100 } = {}) {
+  await initializeDatabase(env.DB);
+  const clauses = [];
+  const params = [];
+
+  if (poolId) {
+    clauses.push('pool_id = ?');
+    params.push(poolId);
+  }
+  if (model) {
+    clauses.push('LOWER(model) LIKE ?');
+    params.push(`%${String(model).trim().toLowerCase()}%`);
+  }
+  if (protocol === 'openai' || protocol === 'gemini') {
+    clauses.push('protocol = ?');
+    params.push(protocol);
+  }
+  if (status === 'ok') {
+    clauses.push('status_code >= 200 AND status_code < 300');
+  } else if (status === '429') {
+    clauses.push('status_code = 429');
+  } else if (status === '5xx') {
+    clauses.push('status_code >= 500');
+  } else if (status === 'error') {
+    clauses.push('(status_code < 200 OR status_code >= 400)');
+  }
+
+  const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+  const safeLimit = Math.max(1, Math.min(200, Number(limit) || 100));
+  params.push(safeLimit);
+
+  try {
+    const result = await env.DB.prepare(`
+      SELECT id, timestamp, pool_id, key_id, model, protocol, is_stream,
+             status_code, attempts, prompt_tokens, completion_tokens,
+             total_tokens, latency_ms, error_summary
+      FROM request_logs
+      ${whereSql}
+      ORDER BY id DESC
+      LIMIT ?
+    `).bind(...params).all();
+    return result.results || [];
+  } catch (err) {
+    Logger.warn('查询 request_logs 失败:', err.message);
+    return [];
+  }
+}
+
+export async function clearRequestLogs(env, poolId = null) {
+  await initializeDatabase(env.DB);
+  const res = poolId
+    ? await env.DB.prepare('DELETE FROM request_logs WHERE pool_id = ?').bind(poolId).run()
+    : await env.DB.prepare('DELETE FROM request_logs').run();
+  return res.meta?.changes || 0;
+}
+
 export async function getPoolUsageMetrics(env, poolId, now = Date.now()) {
   await initializeDatabase(env.DB);
   const currentMinute = Math.floor(now / 60000);
-  const oneMinuteStart = currentMinute; // current minute bucket (inclusive)
+  const oneMinuteStart = currentMinute;
   const oneDayStart = currentMinute - 24 * 60;
 
   const [minuteRow, dayRow, totalsRow, hourlyRows] = await env.DB.batch([
@@ -485,6 +713,8 @@ export async function getPoolUsageMetrics(env, poolId, now = Date.now()) {
       SELECT COALESCE(SUM(requests), 0) AS rpd,
              COALESCE(SUM(success_requests), 0) AS success_rpd,
              COALESCE(SUM(failed_requests), 0) AS failed_rpd,
+             COALESCE(SUM(prompt_tokens), 0) AS prompt_tpd,
+             COALESCE(SUM(completion_tokens), 0) AS completion_tpd,
              COALESCE(SUM(tokens), 0) AS tpd
       FROM usage_buckets
       WHERE pool_id = ? AND bucket_minute >= ?
@@ -498,6 +728,7 @@ export async function getPoolUsageMetrics(env, poolId, now = Date.now()) {
              COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
              COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
              COALESCE(SUM(total_tokens), 0) AS total_tokens,
+             COALESCE(SUM(total_latency_ms), 0) AS total_latency_ms,
              MAX(last_used_at) AS last_request_time
       FROM key_stats
       WHERE pool_id = ?
@@ -505,6 +736,8 @@ export async function getPoolUsageMetrics(env, poolId, now = Date.now()) {
     env.DB.prepare(`
       SELECT (bucket_minute / 60) AS hour_bucket,
              SUM(requests) AS requests,
+             SUM(prompt_tokens) AS prompt_tokens,
+             SUM(completion_tokens) AS completion_tokens,
              SUM(tokens) AS tokens
       FROM usage_buckets
       WHERE pool_id = ? AND bucket_minute >= ?
@@ -516,6 +749,7 @@ export async function getPoolUsageMetrics(env, poolId, now = Date.now()) {
   const m = minuteRow.results?.[0] || {};
   const d = dayRow.results?.[0] || {};
   const t = totalsRow.results?.[0] || {};
+  const totalReq = t.total_requests || 0;
 
   return {
     rpm: m.rpm || 0,
@@ -523,8 +757,10 @@ export async function getPoolUsageMetrics(env, poolId, now = Date.now()) {
     rpd: d.rpd || 0,
     successRpd: d.success_rpd || 0,
     failedRpd: d.failed_rpd || 0,
+    promptTpd: d.prompt_tpd || 0,
+    completionTpd: d.completion_tpd || 0,
     tpd: d.tpd || 0,
-    totalRequests: t.total_requests || 0,
+    totalRequests: totalReq,
     successRequests: t.success_requests || 0,
     failedRequests: t.failed_requests || 0,
     error429Count: t.error_429_count || 0,
@@ -532,6 +768,7 @@ export async function getPoolUsageMetrics(env, poolId, now = Date.now()) {
     promptTokens: t.prompt_tokens || 0,
     completionTokens: t.completion_tokens || 0,
     totalTokens: t.total_tokens || 0,
+    avgLatencyMs: totalReq > 0 ? Math.round((t.total_latency_ms || 0) / totalReq) : 0,
     lastRequestTime: t.last_request_time || null,
     hourly: hourlyRows.results || [],
   };
@@ -553,6 +790,8 @@ export async function getAllPoolsUsageMetrics(env, now = Date.now()) {
       SELECT COALESCE(SUM(requests), 0) AS rpd,
              COALESCE(SUM(success_requests), 0) AS success_rpd,
              COALESCE(SUM(failed_requests), 0) AS failed_rpd,
+             COALESCE(SUM(prompt_tokens), 0) AS prompt_tpd,
+             COALESCE(SUM(completion_tokens), 0) AS completion_tpd,
              COALESCE(SUM(tokens), 0) AS tpd
       FROM usage_buckets
       WHERE bucket_minute >= ?
@@ -561,14 +800,19 @@ export async function getAllPoolsUsageMetrics(env, now = Date.now()) {
       SELECT COALESCE(SUM(total_requests), 0) AS total_requests,
              COALESCE(SUM(success_requests), 0) AS success_requests,
              COALESCE(SUM(failed_requests), 0) AS failed_requests,
+             COALESCE(SUM(error_429_count), 0) AS error_429_count,
+             COALESCE(SUM(error_5xx_count), 0) AS error_5xx_count,
              COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
              COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
-             COALESCE(SUM(total_tokens), 0) AS total_tokens
+             COALESCE(SUM(total_tokens), 0) AS total_tokens,
+             COALESCE(SUM(total_latency_ms), 0) AS total_latency_ms
       FROM key_stats
     `),
     env.DB.prepare(`
       SELECT (bucket_minute / 60) AS hour_bucket,
              SUM(requests) AS requests,
+             SUM(prompt_tokens) AS prompt_tokens,
+             SUM(completion_tokens) AS completion_tokens,
              SUM(tokens) AS tokens
       FROM usage_buckets
       WHERE bucket_minute >= ?
@@ -580,6 +824,7 @@ export async function getAllPoolsUsageMetrics(env, now = Date.now()) {
   const m = minuteRow.results?.[0] || {};
   const d = dayRow.results?.[0] || {};
   const t = totalsRow.results?.[0] || {};
+  const totalReq = t.total_requests || 0;
 
   return {
     rpm: m.rpm || 0,
@@ -587,13 +832,18 @@ export async function getAllPoolsUsageMetrics(env, now = Date.now()) {
     rpd: d.rpd || 0,
     successRpd: d.success_rpd || 0,
     failedRpd: d.failed_rpd || 0,
+    promptTpd: d.prompt_tpd || 0,
+    completionTpd: d.completion_tpd || 0,
     tpd: d.tpd || 0,
-    totalRequests: t.total_requests || 0,
+    totalRequests: totalReq,
     successRequests: t.success_requests || 0,
     failedRequests: t.failed_requests || 0,
+    error429Count: t.error_429_count || 0,
+    error5xxCount: t.error_5xx_count || 0,
     promptTokens: t.prompt_tokens || 0,
     completionTokens: t.completion_tokens || 0,
     totalTokens: t.total_tokens || 0,
+    avgLatencyMs: totalReq > 0 ? Math.round((t.total_latency_ms || 0) / totalReq) : 0,
     hourly: hourlyRows.results || [],
   };
 }

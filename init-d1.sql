@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS key_stats (
   prompt_tokens INTEGER NOT NULL DEFAULT 0,
   completion_tokens INTEGER NOT NULL DEFAULT 0,
   total_tokens INTEGER NOT NULL DEFAULT 0,
+  total_latency_ms INTEGER NOT NULL DEFAULT 0,
   last_used_at INTEGER,
   last_status_code INTEGER,
   last_error TEXT DEFAULT '',
@@ -64,8 +65,45 @@ CREATE TABLE IF NOT EXISTS usage_buckets (
   requests INTEGER NOT NULL DEFAULT 0,
   success_requests INTEGER NOT NULL DEFAULT 0,
   failed_requests INTEGER NOT NULL DEFAULT 0,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
   tokens INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (pool_id, bucket_minute)
+);
+
+-- 按模型维度聚合统计：调用数、成功率、429/5xx、输入/输出 Token 与累计耗时
+CREATE TABLE IF NOT EXISTS model_stats (
+  pool_id TEXT NOT NULL,
+  model TEXT NOT NULL,
+  total_requests INTEGER NOT NULL DEFAULT 0,
+  success_requests INTEGER NOT NULL DEFAULT 0,
+  failed_requests INTEGER NOT NULL DEFAULT 0,
+  error_429_count INTEGER NOT NULL DEFAULT 0,
+  error_5xx_count INTEGER NOT NULL DEFAULT 0,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  total_tokens INTEGER NOT NULL DEFAULT 0,
+  total_latency_ms INTEGER NOT NULL DEFAULT 0,
+  last_used_at INTEGER,
+  PRIMARY KEY (pool_id, model)
+);
+
+-- 最近请求流水（仅存元数据，不存正文，默认保留最近 500 条）
+CREATE TABLE IF NOT EXISTS request_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  timestamp INTEGER NOT NULL,
+  pool_id TEXT NOT NULL,
+  key_id TEXT NOT NULL,
+  model TEXT NOT NULL,
+  protocol TEXT NOT NULL DEFAULT 'openai',
+  is_stream INTEGER NOT NULL DEFAULT 0,
+  status_code INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 1,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  total_tokens INTEGER NOT NULL DEFAULT 0,
+  latency_ms INTEGER NOT NULL DEFAULT 0,
+  error_summary TEXT DEFAULT ''
 );
 
 -- 系统元数据表：保存自动同步的免费层级模型清单与运行时学习记录

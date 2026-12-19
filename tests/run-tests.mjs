@@ -24,12 +24,15 @@ function createMockD1() {
   const keyStats = new Map();  // `${pool_id}::${key_id}` -> row
   const usageBuckets = new Map(); // `${pool_id}::${bucket_minute}` -> row
   const systemMeta = new Map(); // key -> { key, value, updated_at }
+  const modelStats = new Map(); // `${pool_id}::${model}` -> row
+  const requestLogs = [];
+  let nextLogId = 1;
 
   function exec(sql, params) {
     const s = sql.replace(/\s+/g, ' ').trim();
     const upper = s.toUpperCase();
 
-    if (upper.startsWith('CREATE TABLE') || upper.startsWith('CREATE INDEX')) {
+    if (upper.startsWith('CREATE TABLE') || upper.startsWith('CREATE INDEX') || upper.startsWith('ALTER TABLE')) {
       return { results: [], meta: { changes: 0 } };
     }
 
@@ -167,7 +170,7 @@ function createMockD1() {
 
     // key_stats
     if (upper.includes('INTO KEY_STATS')) {
-      const [pool_id, key_id, succ, fail, r429, r5xx, pt, ct, tt, last_used_at, last_status_code, last_error] = params;
+      const [pool_id, key_id, succ, fail, r429, r5xx, pt, ct, tt, lat, last_used_at, last_status_code, last_error] = params;
       const sk = `${pool_id}::${key_id}`;
       const existing = keyStats.get(sk);
       if (existing) {
@@ -181,6 +184,7 @@ function createMockD1() {
           prompt_tokens: existing.prompt_tokens + pt,
           completion_tokens: existing.completion_tokens + ct,
           total_tokens: existing.total_tokens + tt,
+          total_latency_ms: (existing.total_latency_ms || 0) + (lat || 0),
           last_used_at,
           last_status_code,
           last_error,
@@ -196,6 +200,7 @@ function createMockD1() {
           prompt_tokens: pt,
           completion_tokens: ct,
           total_tokens: tt,
+          total_latency_ms: lat || 0,
           last_used_at,
           last_status_code,
           last_error,
@@ -215,6 +220,7 @@ function createMockD1() {
           prompt_tokens: rows.reduce((a, r) => a + r.prompt_tokens, 0),
           completion_tokens: rows.reduce((a, r) => a + r.completion_tokens, 0),
           total_tokens: rows.reduce((a, r) => a + r.total_tokens, 0),
+          total_latency_ms: rows.reduce((a, r) => a + (r.total_latency_ms || 0), 0),
           last_request_time: rows.length ? Math.max(...rows.map(r => r.last_used_at || 0)) : null,
         }],
       };
@@ -226,9 +232,12 @@ function createMockD1() {
           total_requests: rows.reduce((a, r) => a + r.total_requests, 0),
           success_requests: rows.reduce((a, r) => a + r.success_requests, 0),
           failed_requests: rows.reduce((a, r) => a + r.failed_requests, 0),
+          error_429_count: rows.reduce((a, r) => a + r.error_429_count, 0),
+          error_5xx_count: rows.reduce((a, r) => a + r.error_5xx_count, 0),
           prompt_tokens: rows.reduce((a, r) => a + r.prompt_tokens, 0),
           completion_tokens: rows.reduce((a, r) => a + r.completion_tokens, 0),
           total_tokens: rows.reduce((a, r) => a + r.total_tokens, 0),
+          total_latency_ms: rows.reduce((a, r) => a + (r.total_latency_ms || 0), 0),
         }],
       };
     }
@@ -245,7 +254,7 @@ function createMockD1() {
 
     // usage_buckets
     if (upper.includes('INTO USAGE_BUCKETS')) {
-      const [pool_id, bucket_minute, succ, fail, tokens] = params;
+      const [pool_id, bucket_minute, succ, fail, pt, ct, tokens] = params;
       const bk = `${pool_id}::${bucket_minute}`;
       const existing = usageBuckets.get(bk);
       if (existing) {
@@ -254,10 +263,12 @@ function createMockD1() {
           requests: existing.requests + 1,
           success_requests: existing.success_requests + succ,
           failed_requests: existing.failed_requests + fail,
+          prompt_tokens: (existing.prompt_tokens || 0) + (pt || 0),
+          completion_tokens: (existing.completion_tokens || 0) + (ct || 0),
           tokens: existing.tokens + tokens,
         });
       } else {
-        usageBuckets.set(bk, { pool_id, bucket_minute, requests: 1, success_requests: succ, failed_requests: fail, tokens });
+        usageBuckets.set(bk, { pool_id, bucket_minute, requests: 1, success_requests: succ, failed_requests: fail, prompt_tokens: pt || 0, completion_tokens: ct || 0, tokens });
       }
       return { results: [], meta: { changes: 1 } };
     }
@@ -274,8 +285,10 @@ function createMockD1() {
         const map = new Map();
         for (const r of rows) {
           const hb = Math.floor(r.bucket_minute / 60);
-          const cur = map.get(hb) || { hour_bucket: hb, requests: 0, tokens: 0 };
+          const cur = map.get(hb) || { hour_bucket: hb, requests: 0, prompt_tokens: 0, completion_tokens: 0, tokens: 0 };
           cur.requests += r.requests;
+          cur.prompt_tokens += r.prompt_tokens || 0;
+          cur.completion_tokens += r.completion_tokens || 0;
           cur.tokens += r.tokens;
           map.set(hb, cur);
         }
@@ -288,9 +301,95 @@ function createMockD1() {
           success_rpd: rows.reduce((a, r) => a + r.success_requests, 0),
           failed_rpd: rows.reduce((a, r) => a + r.failed_requests, 0),
           tpm: rows.reduce((a, r) => a + r.tokens, 0),
+          prompt_tpd: rows.reduce((a, r) => a + (r.prompt_tokens || 0), 0),
+          completion_tpd: rows.reduce((a, r) => a + (r.completion_tokens || 0), 0),
           tpd: rows.reduce((a, r) => a + r.tokens, 0),
         }],
       };
+    }
+
+    // model_stats
+    if (upper.includes('INTO MODEL_STATS')) {
+      const [pool_id, model, succ, fail, r429, r5xx, pt, ct, tt, lat, last_used_at] = params;
+      const mk = `${pool_id}::${model}`;
+      const existing = modelStats.get(mk);
+      if (existing) {
+        modelStats.set(mk, {
+          ...existing,
+          total_requests: existing.total_requests + 1,
+          success_requests: existing.success_requests + succ,
+          failed_requests: existing.failed_requests + fail,
+          error_429_count: existing.error_429_count + r429,
+          error_5xx_count: existing.error_5xx_count + r5xx,
+          prompt_tokens: existing.prompt_tokens + pt,
+          completion_tokens: existing.completion_tokens + ct,
+          total_tokens: existing.total_tokens + tt,
+          total_latency_ms: existing.total_latency_ms + lat,
+          last_used_at,
+        });
+      } else {
+        modelStats.set(mk, { pool_id, model, total_requests: 1, success_requests: succ, failed_requests: fail, error_429_count: r429, error_5xx_count: r5xx, prompt_tokens: pt, completion_tokens: ct, total_tokens: tt, total_latency_ms: lat, last_used_at });
+      }
+      return { results: [], meta: { changes: 1 } };
+    }
+    if (upper.includes('FROM MODEL_STATS WHERE POOL_ID = ?')) {
+      return { results: [...modelStats.values()].filter(r => r.pool_id === params[0]).sort((a, b) => b.total_tokens - a.total_tokens) };
+    }
+    if (upper.includes('FROM MODEL_STATS')) {
+      const map = new Map();
+      for (const r of modelStats.values()) {
+        const cur = map.get(r.model) || { model: r.model, total_requests: 0, success_requests: 0, failed_requests: 0, error_429_count: 0, error_5xx_count: 0, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, total_latency_ms: 0, last_used_at: 0 };
+        cur.total_requests += r.total_requests;
+        cur.success_requests += r.success_requests;
+        cur.failed_requests += r.failed_requests;
+        cur.error_429_count += r.error_429_count;
+        cur.error_5xx_count += r.error_5xx_count;
+        cur.prompt_tokens += r.prompt_tokens;
+        cur.completion_tokens += r.completion_tokens;
+        cur.total_tokens += r.total_tokens;
+        cur.total_latency_ms += r.total_latency_ms;
+        cur.last_used_at = Math.max(cur.last_used_at, r.last_used_at || 0);
+        map.set(r.model, cur);
+      }
+      return { results: [...map.values()].sort((a, b) => b.total_tokens - a.total_tokens) };
+    }
+    if (upper.startsWith('DELETE FROM MODEL_STATS WHERE POOL_ID = ?')) {
+      let changes = 0;
+      for (const [k, v] of modelStats) { if (v.pool_id === params[0]) { modelStats.delete(k); changes++; } }
+      return { results: [], meta: { changes } };
+    }
+
+    // request_logs
+    if (upper.includes('INTO REQUEST_LOGS')) {
+      const [timestamp, pool_id, key_id, model, protocol, is_stream, status_code, attempts, prompt_tokens, completion_tokens, total_tokens, latency_ms, error_summary] = params;
+      requestLogs.push({ id: nextLogId++, timestamp, pool_id, key_id, model, protocol, is_stream, status_code, attempts, prompt_tokens, completion_tokens, total_tokens, latency_ms, error_summary });
+      return { results: [], meta: { changes: 1 } };
+    }
+    if (upper.startsWith('DELETE FROM REQUEST_LOGS WHERE ID NOT IN')) {
+      return { results: [], meta: { changes: 0 } };
+    }
+    if (upper.startsWith('DELETE FROM REQUEST_LOGS WHERE POOL_ID = ?')) {
+      const before = requestLogs.length;
+      for (let i = requestLogs.length - 1; i >= 0; i--) { if (requestLogs[i].pool_id === params[0]) requestLogs.splice(i, 1); }
+      return { results: [], meta: { changes: before - requestLogs.length } };
+    }
+    if (upper.startsWith('DELETE FROM REQUEST_LOGS')) {
+      const c = requestLogs.length;
+      requestLogs.length = 0;
+      return { results: [], meta: { changes: c } };
+    }
+    if (upper.includes('FROM REQUEST_LOGS')) {
+      let rows = [...requestLogs];
+      let pi = 0;
+      if (upper.includes('POOL_ID = ?')) { const pid = params[pi++]; rows = rows.filter(r => r.pool_id === pid); }
+      if (upper.includes('LOWER(MODEL) LIKE ?')) { const m = String(params[pi++]).replace(/%/g, ''); rows = rows.filter(r => r.model.toLowerCase().includes(m)); }
+      if (upper.includes('PROTOCOL = ?')) { const pr = params[pi++]; rows = rows.filter(r => r.protocol === pr); }
+      if (upper.includes('STATUS_CODE >= 200')) rows = rows.filter(r => r.status_code >= 200 && r.status_code < 300);
+      else if (upper.includes('STATUS_CODE = 429')) rows = rows.filter(r => r.status_code === 429);
+      else if (upper.includes('STATUS_CODE >= 500')) rows = rows.filter(r => r.status_code >= 500);
+      else if (upper.includes('STATUS_CODE < 200')) rows = rows.filter(r => r.status_code < 200 || r.status_code >= 400);
+      const limit = Number(params[pi] || 100);
+      return { results: rows.sort((a, b) => b.id - a.id).slice(0, limit) };
     }
     if (upper.startsWith('DELETE FROM USAGE_BUCKETS WHERE POOL_ID = ?')) {
       let changes = 0;
@@ -641,7 +740,7 @@ await test('Failover rotates past 429 daily & 503, freezes until PT midnight, su
     assert.ok(Number(exhaustedRes.headers.get('Retry-After')) > 0);
     assert.ok(exhaustedRes.headers.get('X-Pool-Next-Reset'));
 
-    // Verify enriched detail endpoint reports both cooldowns & atomic stats
+    // Verify enriched detail endpoint reports both cooldowns, atomic stats, modelStats, and recentLogs
     const detailRes = await worker.fetch(new Request(`https://example.com/api/pools/${pool.id}`, {
       headers: { Cookie: cookie },
     }), env);
@@ -650,6 +749,20 @@ await test('Failover rotates past 429 daily & 503, freezes until PT midnight, su
     assert.equal(detail.pool.cooldownSummary.dailyExhausted, 1);
     assert.equal(detail.pool.cooldownSummary.shortCooldown, 1);
     assert.equal(detail.pool.cooldownSummary.healthy, 0);
+    // Non-stream (6) + native passthrough (6) + OpenAI streaming (8) = 20 real tokens!
+    assert.equal(detail.pool.metrics.totalTokens, 20);
+    assert.equal(detail.pool.modelStats.length, 1);
+    assert.equal(detail.pool.modelStats[0].total_tokens, 20);
+    assert.ok(detail.pool.recentLogs.length >= 4);
+
+    // /api/logs returns records and /admin/logs renders cleanly
+    const logsRes = await worker.fetch(new Request(`https://example.com/api/logs?poolId=${pool.id}`, { headers: { Cookie: cookie } }), env);
+    assert.equal(logsRes.status, 200);
+    const logsData = await logsRes.json();
+    assert.ok(logsData.logs.some(l => l.protocol === 'gemini' && l.total_tokens === 6));
+    assert.ok(logsData.logs.some(l => l.protocol === 'openai' && l.is_stream === 1 && l.total_tokens === 8));
+    const logsHtml = await worker.fetch(new Request('https://example.com/admin/logs', { headers: { Cookie: cookie } }), env);
+    assert.equal(logsHtml.status, 200);
 
     // Clear cooldowns and verify both recover immediately
     const clearRes = await worker.fetch(new Request(`https://example.com/api/pools/${pool.id}/cooldowns/clear`, {

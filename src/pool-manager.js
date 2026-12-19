@@ -11,6 +11,9 @@ import {
   getActiveCooldowns,
   getAllActiveCooldowns,
   getPoolKeyStats,
+  getPoolModelStats,
+  getGlobalModelStats,
+  getRequestLogs,
   getPoolUsageMetrics,
   getAllPoolsUsageMetrics,
   clearCooldowns as dbClearCooldowns,
@@ -147,10 +150,12 @@ export async function getEnrichedPool(env, poolId) {
   if (!pool) return null;
 
   const now = Date.now();
-  const [cooldowns, keyStatsMap, metrics] = await Promise.all([
+  const [cooldowns, keyStatsMap, metrics, modelStats, recentLogs] = await Promise.all([
     getActiveCooldowns(env, poolId, now),
     getPoolKeyStats(env, poolId),
     getPoolUsageMetrics(env, poolId, now),
+    getPoolModelStats(env, poolId),
+    getRequestLogs(env, { poolId, limit: 20 }),
   ]);
 
   const cooldownsByKey = new Map();
@@ -202,6 +207,8 @@ export async function getEnrichedPool(env, poolId) {
     ...pool,
     geminiKeys: enrichedKeys,
     metrics,
+    modelStats,
+    recentLogs,
     cooldownSummary,
     nextPacificReset,
   };
@@ -212,10 +219,11 @@ export async function getEnrichedPool(env, poolId) {
  */
 export async function getEnrichedPoolsDashboard(env) {
   const now = Date.now();
-  const [pools, allCooldowns, summaryMetrics] = await Promise.all([
+  const [pools, allCooldowns, summaryMetrics, modelStats] = await Promise.all([
     getAllPools(env, true),
     getAllActiveCooldowns(env, now),
     getAllPoolsUsageMetrics(env, now),
+    getGlobalModelStats(env),
   ]);
 
   const cooldownsByPool = new Map();
@@ -249,6 +257,7 @@ export async function getEnrichedPoolsDashboard(env) {
     pools: enrichedPools,
     summaryMetrics: {
       ...summaryMetrics,
+      modelStats,
       nextPacificReset: formatResetTimes(getNextPacificMidnightMs(now)),
     },
   };

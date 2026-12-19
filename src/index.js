@@ -27,8 +27,9 @@ import { generateLoginHTML, generateDashboardHTML } from './admin-ui-new.js';
 import { generateCreatePoolHTML } from './pool-create-ui.js';
 import { generatePoolDetailHTML } from './pool-detail-ui.js';
 import { generateModelsHTML } from './models-ui.js';
+import { generateLogsHTML } from './logs-ui.js';
 import { FAVICON_SVG } from './ui-theme.js';
-import { routeApiRequest, handleGetModels, handleGetModelsDetailsAdmin, handleSyncFreeModels } from './api-handlers.js';
+import { routeApiRequest, handleGetModels, handleGetModelsDetailsAdmin, handleSyncFreeModels, handleGetRequestLogs, handleClearRequestLogs } from './api-handlers.js';
 import { getEnrichedPoolsDashboard } from './pool-manager.js';
 import { getModelCacheStatus } from './model-fetcher.js';
 
@@ -141,6 +142,27 @@ export default {
           return redirectToLogin();
         }
         return htmlResponse(generateModelsHTML());
+      }
+
+      if (path === "/admin/logs" && method === "GET") {
+        if (!(await verifyAdminRequest(env, request))) {
+          return redirectToLogin();
+        }
+        return htmlResponse(generateLogsHTML());
+      }
+
+      if (path === "/api/logs" && method === "GET") {
+        if (!(await verifyAdminRequest(env, request))) {
+          return jsonResponse({ success: false, message: "未授权：请先登录" }, HTTP_STATUS.UNAUTHORIZED);
+        }
+        return await handleGetRequestLogs(env, url);
+      }
+
+      if (path === "/api/logs" && method === "DELETE") {
+        if (!(await verifyAdminRequest(env, request))) {
+          return jsonResponse({ success: false, message: "未授权：请先登录" }, HTTP_STATUS.UNAUTHORIZED);
+        }
+        return await handleClearRequestLogs(env, url);
       }
 
       if (path === "/api/models/details" && method === "GET") {

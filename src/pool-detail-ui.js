@@ -557,6 +557,7 @@ export function generatePoolDetailHTML(poolId) {
       </div>
       <nav class="topbar-nav">
         <a href="/admin" class="nav-link">${ICONS.arrowLeft}<span class="hide-xs">概览</span></a>
+        <a href="/admin/logs?poolId=${encodeURIComponent(poolId)}" class="nav-link hide-xs">日志</a>
         <button type="button" class="nav-link" id="refreshStatusBtn">${ICONS.refresh}<span class="hide-xs">刷新</span></button>
         <button type="button" class="nav-link nav-icon-btn" id="themeToggle" aria-label="切换主题">${ICONS.moon}</button>
       </nav>
@@ -595,8 +596,8 @@ export function generatePoolDetailHTML(poolId) {
         <div class="metric-cell"><div class="metric-name">RPD</div><div class="metric-num tnum" id="rpd">0</div></div>
         <div class="metric-cell"><div class="metric-name">TPM</div><div class="metric-num tnum" id="tpm">0</div></div>
         <div class="metric-cell"><div class="metric-name">TPD</div><div class="metric-num tnum" id="tpd">0</div></div>
-        <div class="metric-cell"><div class="metric-name">总令牌</div><div class="metric-num tnum" id="totalTokens">0</div></div>
-        <div class="metric-cell"><div class="metric-name">成功率</div><div class="metric-num tnum" id="successRate">100.0%</div></div>
+        <div class="metric-cell"><div class="metric-name">总令牌</div><div class="metric-num tnum" id="totalTokens">0</div><div style="font-size:12px;color:var(--ink-muted);margin-top:2px;" class="tnum" id="tokenSplit">入 0 · 出 0</div></div>
+        <div class="metric-cell"><div class="metric-name">成功率</div><div class="metric-num tnum" id="successRate">100.0%</div><div style="font-size:12px;color:var(--ink-muted);margin-top:2px;" class="tnum" id="avgLatency">均耗 0 ms</div></div>
         <div class="metric-cell"><div class="metric-name">429</div><div class="metric-num tnum warn" id="error429Count">0</div></div>
         <div class="metric-cell"><div class="metric-name">5xx</div><div class="metric-num tnum danger" id="error5xxCount">0</div></div>
       </section>
@@ -795,6 +796,23 @@ export function generatePoolDetailHTML(poolId) {
             <span style="text-align: right;">操作</span>
           </div>
           <div id="keysContainer"></div>
+        </div>
+      </section>
+
+      <!-- 模型消耗与最近流水 -->
+      <section class="overview-grid" style="margin-top: 20px;">
+        <div class="panel card-pad">
+          <div class="card-title-row">
+            <h2 class="card-title">本池模型消耗</h2>
+          </div>
+          <div id="poolModelsStats" style="font-size:13px;color:var(--ink-muted);">暂无数据</div>
+        </div>
+        <div class="panel card-pad">
+          <div class="card-title-row">
+            <h2 class="card-title">最近请求流水</h2>
+            <a href="/admin/logs?poolId=${encodeURIComponent(poolId)}" style="font-size:13px;color:var(--accent);text-decoration:none;">查看全部 →</a>
+          </div>
+          <div id="poolRecentLogs" style="font-size:13px;color:var(--ink-muted);overflow-x:auto;">暂无数据</div>
         </div>
       </section>
     </div>
@@ -1020,9 +1038,48 @@ export function generatePoolDetailHTML(poolId) {
       document.getElementById('tpm').textContent = formatNumber(m.tpm || 0);
       document.getElementById('tpd').textContent = formatNumber(m.tpd || 0);
       document.getElementById('totalTokens').textContent = formatNumber(m.totalTokens || 0);
+      document.getElementById('tokenSplit').textContent = '入 ' + formatNumber(m.promptTokens || 0) + ' · 出 ' + formatNumber(m.completionTokens || 0);
       document.getElementById('successRate').textContent = successRate;
+      document.getElementById('avgLatency').textContent = '均耗 ' + formatNumber(m.avgLatencyMs || 0) + ' ms';
       document.getElementById('error429Count').textContent = formatNumber(m.error429Count || 0);
       document.getElementById('error5xxCount').textContent = formatNumber(m.error5xxCount || 0);
+
+      // 渲染本池模型消耗
+      const msList = Array.isArray(poolData.modelStats) ? poolData.modelStats : [];
+      const msEl = document.getElementById('poolModelsStats');
+      if (msList.length === 0) {
+        msEl.innerHTML = '<div style="padding:10px 0;color:var(--ink-muted);">暂无模型调用记录</div>';
+      } else {
+        msEl.innerHTML = msList.slice(0, 10).map((r) => {
+          const reqs = Number(r.total_requests || 0);
+          const avgMs = reqs > 0 ? Math.round(Number(r.total_latency_ms || 0) / reqs) : 0;
+          return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--border);">' +
+            '<span class="mono" style="color:var(--ink);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(r.model) + '</span>' +
+            '<span class="tnum" style="color:var(--ink-secondary);white-space:nowrap;">' +
+              '<strong>' + formatNumber(r.total_tokens || 0) + '</strong> tok · ' + formatNumber(reqs) + ' 次 · ' + formatNumber(avgMs) + 'ms' +
+            '</span></div>';
+        }).join('');
+      }
+
+      // 渲染本池最近流水
+      const rlList = Array.isArray(poolData.recentLogs) ? poolData.recentLogs : [];
+      const rlEl = document.getElementById('poolRecentLogs');
+      if (rlList.length === 0) {
+        rlEl.innerHTML = '<div style="padding:10px 0;color:var(--ink-muted);">暂无最近请求记录</div>';
+      } else {
+        rlEl.innerHTML = rlList.slice(0, 12).map((l) => {
+          const code = Number(l.status_code || 0);
+          const color = code >= 200 && code < 300 ? 'var(--ok)' : (code === 429 ? 'var(--warn)' : 'var(--danger)');
+          const d = new Date(Number(l.timestamp || 0));
+          const ts = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0');
+          return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);">' +
+            '<span class="tnum" style="color:var(--ink-muted);white-space:nowrap;">' + ts + '</span>' +
+            '<span class="mono" style="color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">' + escapeHtml(l.model) + '</span>' +
+            '<span class="mono" style="font-weight:600;color:' + color + ';">' + (code || 'ERR') + '</span>' +
+            '<span class="tnum" style="color:var(--ink-secondary);white-space:nowrap;">' + formatNumber(l.total_tokens || 0) + ' tok · ' + formatNumber(l.latency_ms || 0) + 'ms</span>' +
+          '</div>';
+        }).join('');
+      }
 
       const sc = computeStatusCounts();
       document.getElementById('sbHealthy').textContent = sc.healthy;

@@ -376,8 +376,11 @@ export async function executeWithFailover({
   pool,
   modelName,
   responseFormat = 'openai',
+  protocol = null,
+  isStream = false,
   executeAttempt,
 }) {
+  const effectiveProtocol = protocol || (responseFormat === 'gemini' ? 'gemini' : 'openai');
   const now = Date.now();
   const normalizedModel = normalizeModelName(modelName) || GLOBAL_MODEL_KEY;
   const enabledKeys = Array.isArray(pool?.geminiKeys)
@@ -433,11 +436,13 @@ export async function executeWithFailover({
   for (let i = 0; i < maxAttempts; i++) {
     const keyObj = ordered[i];
     attempts++;
+    const attemptStart = Date.now();
 
     let attemptResult;
     try {
-      attemptResult = await executeAttempt(keyObj);
+      attemptResult = await executeAttempt(keyObj, { attempts, startedAt: attemptStart });
     } catch (networkError) {
+      const latencyMs = Date.now() - attemptStart;
       const errorMsg = networkError?.message || '网络连接失败或超时';
       const prevErrors = findConsecutiveErrors(mergedCooldowns, keyObj.id, normalizedModel);
       const nextErrors = prevErrors + 1;
@@ -479,6 +484,11 @@ export async function executeWithFailover({
           recordRequestOutcome(env, {
             poolId: pool.id,
             keyId: keyObj.id,
+            model: normalizedModel === GLOBAL_MODEL_KEY ? '' : normalizedModel,
+            protocol: effectiveProtocol,
+            isStream,
+            attempts,
+            latencyMs,
             success: false,
             statusCode: 0,
             isRateLimit: false,
@@ -494,32 +504,40 @@ export async function executeWithFailover({
 
     const response = attemptResult instanceof Response ? attemptResult : attemptResult?.response;
     const usage = attemptResult instanceof Response ? null : (attemptResult?.usage || null);
+    const deferStats = attemptResult instanceof Response ? false : Boolean(attemptResult?.deferStats);
+    const latencyMs = Date.now() - attemptStart;
 
     if (!response) {
       lastFailure = { status: HTTP_STATUS.INTERNAL_ERROR, message: '上游调用未返回有效响应' };
       continue;
     }
 
-    // 成功：清除可能存在的历史错误退避记录并上报成功统计
+    // 成功：清除可能存在的历史错误退避记录并上报成功统计（流式由 flush 补记真实 Token）
     if (response.ok) {
       deleteLocalCooldown(pool.id, keyObj.id, normalizedModel);
       deleteLocalCooldown(pool.id, keyObj.id, GLOBAL_MODEL_KEY);
 
-      await runInBackground(
-        ctx,
-        Promise.all([
-          resetKeyErrorStreak(env, pool.id, keyObj.id, normalizedModel),
+      const okTasks = [resetKeyErrorStreak(env, pool.id, keyObj.id, normalizedModel)];
+      if (!deferStats) {
+        okTasks.push(
           recordRequestOutcome(env, {
             poolId: pool.id,
             keyId: keyObj.id,
+            model: normalizedModel === GLOBAL_MODEL_KEY ? '' : normalizedModel,
+            protocol: effectiveProtocol,
+            isStream,
+            attempts,
+            latencyMs,
             success: true,
             statusCode: response.status,
             promptTokens: usage?.promptTokens || 0,
             completionTokens: usage?.completionTokens || 0,
             totalTokens: usage?.totalTokens || 0,
-          }),
-        ])
-      );
+          })
+        );
+      }
+
+      await runInBackground(ctx, Promise.all(okTasks));
 
       return attachPoolHeaders(response, keyObj.id, attempts);
     }
@@ -546,6 +564,11 @@ export async function executeWithFailover({
       recordRequestOutcome(env, {
         poolId: pool.id,
         keyId: keyObj.id,
+        model: normalizedModel === GLOBAL_MODEL_KEY ? '' : normalizedModel,
+        protocol: effectiveProtocol,
+        isStream,
+        attempts,
+        latencyMs,
         success: false,
         statusCode: response.status,
         isRateLimit: cls.isRateLimit,

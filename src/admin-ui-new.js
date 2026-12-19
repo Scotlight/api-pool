@@ -258,6 +258,10 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
   const totalRequests = Number(sm.totalRequests ?? 0);
   const successRequests = Number(sm.successRequests ?? 0);
   const totalTokens = Number(sm.totalTokens ?? 0);
+  const promptTokens = Number(sm.promptTokens ?? 0);
+  const completionTokens = Number(sm.completionTokens ?? 0);
+  const avgLatencyMs = Number(sm.avgLatencyMs ?? 0);
+  const modelStats = Array.isArray(sm.modelStats) ? sm.modelStats : [];
   const successRate = totalRequests > 0 ? ((successRequests / totalRequests) * 100).toFixed(1) : '100.0';
   const hourlyData = Array.isArray(sm.hourly) ? sm.hourly : [];
   const nextReset = sm.nextPacificReset || formatResetTimes(getNextPacificMidnightMs());
@@ -395,6 +399,33 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
     statusCounts: globalCounts,
     nextResetEpochMs: nextReset.epochMs || 0,
   }).replace(/</g, '\\u003c');
+
+  const maxModelTokens = Math.max(1, ...modelStats.map((m) => Number(m.total_tokens || 0)));
+  const maxModelReqs = Math.max(1, ...modelStats.map((m) => Number(m.total_requests || 0)));
+  const modelStatsHtml = modelStats.length > 0
+    ? modelStats.map((ms) => {
+        const reqs = Number(ms.total_requests || 0);
+        const ok = Number(ms.success_requests || 0);
+        const rate = reqs > 0 ? ((ok / reqs) * 100).toFixed(1) : '100.0';
+        const pt = Number(ms.prompt_tokens || 0);
+        const ct = Number(ms.completion_tokens || 0);
+        const tt = Number(ms.total_tokens || 0);
+        const avgMs = reqs > 0 ? Math.round(Number(ms.total_latency_ms || 0) / reqs) : 0;
+        const pct = maxModelTokens > 1 ? Math.max(3, Math.round((tt / maxModelTokens) * 100)) : Math.max(3, Math.round((reqs / maxModelReqs) * 100));
+        return `<div class="ms-row">
+          <div class="ms-main">
+            <span class="mono ms-model">${escapeHtml(ms.model)}</span>
+            <div class="ms-bar-track"><div class="ms-bar-fill" style="width:${pct}%"></div></div>
+          </div>
+          <div class="ms-nums tnum">
+            <span><strong>${formatNumber(tt)}</strong> tok <small class="muted">(${formatNumber(pt)}/${formatNumber(ct)})</small></span>
+            <span>${formatNumber(reqs)} 次</span>
+            <span>${rate}%</span>
+            <span>${formatNumber(avgMs)} ms</span>
+          </div>
+        </div>`;
+      }).join('')
+    : '<div class="preview-empty">暂无按模型统计记录（发起请求后自动累计）</div>';
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -781,7 +812,66 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
     }
     .footer-links a:hover { color: var(--ink); }
 
+    /* 模型排行与图表切换 */
+    .segmented {
+      display: inline-flex;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg-btn {
+      height: 24px;
+      padding: 0 9px;
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s var(--ease), color 0.15s var(--ease);
+    }
+    .seg-btn.active {
+      background: var(--surface-strong);
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+    }
+    .model-rank-panel {
+      padding: 18px 20px;
+      margin-bottom: 24px;
+    }
+    .ms-list { display: grid; gap: 10px; }
+    .ms-row {
+      display: grid;
+      grid-template-columns: minmax(180px, 1.2fr) minmax(240px, 1.4fr);
+      gap: 16px;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .ms-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .ms-main { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .ms-model { font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ms-bar-track { height: 5px; background: var(--surface-subtle); border-radius: 999px; overflow: hidden; }
+    .ms-bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), #38bdf8); border-radius: 999px; }
+    .ms-nums {
+      display: grid;
+      grid-template-columns: minmax(130px, 1.5fr) 70px 60px 76px;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--ink-secondary);
+      text-align: right;
+    }
+    .ms-nums strong { color: var(--ink); font-weight: 600; }
+    .muted { color: var(--ink-muted); }
+
     @media (max-width: 960px) {
+      .ms-row { grid-template-columns: 1fr; gap: 6px; }
+      .ms-nums { text-align: left; grid-template-columns: repeat(2, auto); }
       .metrics-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .metric-cell:nth-child(3) { border-right: none; }
       .metric-cell:nth-child(-n+3) { border-bottom: 1px solid var(--border); }
@@ -812,6 +902,7 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
         </a>
       </div>
       <nav class="topbar-nav" aria-label="主导航">
+        <a href="/admin/logs" class="nav-link hide-xs">请求日志</a>
         <a href="/admin/models" class="nav-link hide-xs">模型列表</a>
         <a href="/health" class="nav-link hide-xs" target="_blank">健康检查</a>
         <button type="button" class="nav-link nav-icon-btn" id="themeToggle" aria-label="切换主题">${ICONS.moon}</button>
@@ -861,12 +952,12 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
       <div class="metric-cell">
         <div class="metric-name">成功率</div>
         <div class="metric-num tnum">${escapeHtml(successRate)}%</div>
-        <div class="metric-hint">${formatNumber(successRequests)} / ${formatNumber(totalRequests)}</div>
+        <div class="metric-hint">均耗 ${formatNumber(avgLatencyMs)} ms</div>
       </div>
       <div class="metric-cell">
         <div class="metric-name">总令牌</div>
         <div class="metric-num tnum">${formatNumber(totalTokens)}</div>
-        <div class="metric-hint">${enabledPools}/${totalPools} 池运行</div>
+        <div class="metric-hint">入 ${formatNumber(promptTokens)} · 出 ${formatNumber(completionTokens)}</div>
       </div>
     </section>
 
@@ -874,8 +965,12 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
     <section class="analytics-grid">
       <div class="panel analytics-card">
         <div class="card-head">
-          <h2>近 24 小时请求趋势</h2>
-          <span class="card-sub">${hourlyData.length > 0 ? `${hourlyData.length} 个活跃小时` : '等待首次请求'}</span>
+          <h2>近 24 小时趋势</h2>
+          <div class="segmented" role="tablist" aria-label="切换趋势指标">
+            <button type="button" class="seg-btn active" data-chart-mode="requests">请求数</button>
+            <button type="button" class="seg-btn" data-chart-mode="tokens">总 Token</button>
+            <button type="button" class="seg-btn" data-chart-mode="split">输入/输出</button>
+          </div>
         </div>
         <div class="chart-box">
           <canvas id="hourlyChart"></canvas>
@@ -899,6 +994,15 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
       </div>
     </section>
 
+    <!-- 模型消耗排行 -->
+    <section class="panel model-rank-panel">
+      <div class="card-head">
+        <h2>模型消耗排行</h2>
+        <a href="/admin/logs" class="card-sub" style="text-decoration:none;color:var(--accent);">查看请求流水 →</a>
+      </div>
+      <div class="ms-list">${modelStatsHtml}</div>
+    </section>
+
     <!-- 池列表 -->
     <section>
       <div class="section-head">
@@ -916,6 +1020,7 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
     <footer class="footer-links">
       <span>Gemini Pool v4.0 · Cloudflare Workers + D1</span>
       <div class="footer-links-group">
+        <a href="/admin/logs">请求日志</a>
         <a href="/admin/models">模型列表</a>
         <a href="/api/pools" target="_blank">Pools JSON ${ICONS.external}</a>
         <a href="/v1/models" target="_blank">Models JSON ${ICONS.external}</a>
@@ -1051,11 +1156,14 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
       window.location.href = '/login';
     });
 
+    let chartMode = 'requests';
     function renderHourlyChart() {
       if (typeof Chart === 'undefined') return;
       const isDark = document.documentElement.classList.contains('dark');
       const lineColor = isDark ? '#4589ff' : '#0f62fe';
       const fillColor = isDark ? 'rgba(69, 137, 255, 0.14)' : 'rgba(15, 98, 254, 0.08)';
+      const outColor = isDark ? '#34d399' : '#0a7a4f';
+      const outFill = isDark ? 'rgba(52, 211, 153, 0.12)' : 'rgba(16, 185, 129, 0.08)';
       const gridColor = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(16, 24, 40, 0.06)';
       const tickColor = isDark ? '#7c8594' : '#667085';
 
@@ -1066,29 +1174,67 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
             return String(d.getHours()).padStart(2, '0') + ':00';
           })
         : ['', ''];
-      const data = hourly.length > 0 ? hourly.map((item) => Number(item.requests || 0)) : [0, 0];
 
-      if (chartInstance) chartInstance.destroy();
-      chartInstance = new Chart(document.getElementById('hourlyChart'), {
-        type: 'line',
-        data: {
-          labels,
-          datasets: [{
-            label: '请求数',
-            data,
+      let datasets;
+      if (chartMode === 'tokens') {
+        datasets = [{
+          label: '总 Token',
+          data: hourly.length > 0 ? hourly.map((item) => Number(item.tokens || 0)) : [0, 0],
+          borderColor: lineColor,
+          backgroundColor: fillColor,
+          borderWidth: 2,
+          fill: true,
+          tension: 0.3,
+          pointRadius: hourly.length > 0 ? 2.5 : 0,
+          pointHoverRadius: 4,
+        }];
+      } else if (chartMode === 'split') {
+        datasets = [
+          {
+            label: '输入 Token',
+            data: hourly.length > 0 ? hourly.map((item) => Number(item.prompt_tokens || 0)) : [0, 0],
             borderColor: lineColor,
             backgroundColor: fillColor,
             borderWidth: 2,
             fill: true,
             tension: 0.3,
-            pointRadius: hourly.length > 0 ? 2.5 : 0,
-            pointHoverRadius: 4,
-          }],
-        },
+            pointRadius: hourly.length > 0 ? 2 : 0,
+          },
+          {
+            label: '输出 Token',
+            data: hourly.length > 0 ? hourly.map((item) => Number(item.completion_tokens || 0)) : [0, 0],
+            borderColor: outColor,
+            backgroundColor: outFill,
+            borderWidth: 2,
+            fill: true,
+            tension: 0.3,
+            pointRadius: hourly.length > 0 ? 2 : 0,
+          },
+        ];
+      } else {
+        datasets = [{
+          label: '请求数',
+          data: hourly.length > 0 ? hourly.map((item) => Number(item.requests || 0)) : [0, 0],
+          borderColor: lineColor,
+          backgroundColor: fillColor,
+          borderWidth: 2,
+          fill: true,
+          tension: 0.3,
+          pointRadius: hourly.length > 0 ? 2.5 : 0,
+          pointHoverRadius: 4,
+        }];
+      }
+
+      if (chartInstance) chartInstance.destroy();
+      chartInstance = new Chart(document.getElementById('hourlyChart'), {
+        type: 'line',
+        data: { labels, datasets },
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
+          plugins: {
+            legend: { display: chartMode === 'split', labels: { color: tickColor, boxWidth: 10, font: { size: 12 } } },
+          },
           scales: {
             x: { grid: { display: false }, ticks: { color: tickColor, maxRotation: 0 } },
             y: { beginAtZero: true, grid: { color: gridColor }, border: { display: false }, ticks: { color: tickColor, precision: 0 } },
@@ -1096,6 +1242,13 @@ export function generateDashboardHTML(pools = [], summaryMetrics = null) {
         },
       });
     }
+    document.querySelectorAll('[data-chart-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chartMode = btn.getAttribute('data-chart-mode') || 'requests';
+        document.querySelectorAll('[data-chart-mode]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderHourlyChart();
+      });
+    });
     window.__onThemeChange = renderHourlyChart;
     renderHourlyChart();
   </script>

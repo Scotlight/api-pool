@@ -17,6 +17,7 @@ import {
 import { jsonResponse, errorResponse, obfuscateKey, Logger } from './utils.js';
 import { HTTP_STATUS, ERROR_TYPES, POOL_TIERS } from './constants.js';
 import { getFreeTierState, syncFreeTierRegistry, checkModelIsFree } from './free-tier-sync.js';
+import { getRequestLogs, clearRequestLogs } from './d1-storage.js';
 import { getGeminiModelsFromPool, getModelCacheStatus } from './model-fetcher.js';
 import { extractAuthKey, findPoolByAuthKey, isModelAllowed } from './routing.js';
 
@@ -331,6 +332,31 @@ export async function handleSyncFreeModels(env) {
       learnedPaid: state.learnedPaid,
     },
   });
+}
+
+export async function handleGetRequestLogs(env, url) {
+  try {
+    const logs = await getRequestLogs(env, {
+      poolId: url.searchParams.get('poolId') || '',
+      model: url.searchParams.get('model') || '',
+      status: url.searchParams.get('status') || 'all',
+      protocol: url.searchParams.get('protocol') || 'all',
+      limit: Number(url.searchParams.get('limit') || 100),
+    });
+    return jsonResponse({ success: true, logs });
+  } catch (error) {
+    return errorResponse('获取日志失败: ' + error.message, ERROR_TYPES.SERVER_ERROR, HTTP_STATUS.INTERNAL_ERROR);
+  }
+}
+
+export async function handleClearRequestLogs(env, url) {
+  try {
+    const poolId = url.searchParams.get('poolId') || null;
+    const cleared = await clearRequestLogs(env, poolId);
+    return jsonResponse({ success: true, cleared });
+  } catch (error) {
+    return errorResponse('清空日志失败: ' + error.message, ERROR_TYPES.SERVER_ERROR, HTTP_STATUS.INTERNAL_ERROR);
+  }
 }
 
 export async function routeApiRequest(request, env) {

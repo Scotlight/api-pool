@@ -7,6 +7,7 @@
 
 import { API_BASE_URL, HTTP_STATUS, ERROR_TYPES } from './constants.js';
 import { executeWithFailover } from './failover.js';
+import { recordRequestOutcome } from './d1-storage.js';
 import {
   Logger,
   normalizeModelName,
@@ -534,7 +535,7 @@ function formatSSEChunk(obj) {
 /**
  * Gemini SSE JSON -> OpenAI Chat Completion Chunk SSE 转换流
  */
-function createOpenAIStreamTransformer({ model, chatId, streamIncludeUsage }) {
+function createOpenAIStreamTransformer({ model, chatId, streamIncludeUsage, onFinish }) {
   const roleSent = {};
   const toolCallCounter = {};
   const sawToolCalls = {};
@@ -704,6 +705,14 @@ function createOpenAIStreamTransformer({ model, chatId, streamIncludeUsage }) {
         );
       }
       controller.enqueue('data: [DONE]\n\n');
+      if (typeof onFinish === 'function') {
+        const u = convertUsageMetadata(lastUsage);
+        return onFinish({
+          promptTokens: u.prompt_tokens || 0,
+          completionTokens: u.completion_tokens || 0,
+          totalTokens: u.total_tokens || 0,
+        });
+      }
     },
   });
 }
@@ -728,7 +737,9 @@ export async function forwardChatCompletion(env, ctx, pool, reqBody) {
     pool,
     modelName,
     responseFormat: 'openai',
-    executeAttempt: async (keyObj) => {
+    protocol: 'openai',
+    isStream: isStreaming,
+    executeAttempt: async (keyObj, meta = {}) => {
       const geminiResponse = await fetch(geminiUrl, {
         method: 'POST',
         headers: {
@@ -745,6 +756,8 @@ export async function forwardChatCompletion(env, ctx, pool, reqBody) {
 
       if (isStreaming) {
         const chatId = `chatcmpl-${generateShortId(24)}`;
+        const startedAt = meta.startedAt || Date.now();
+        const attempts = meta.attempts || 1;
         const transformedStream = geminiResponse.body
           .pipeThrough(new TextDecoderStream())
           .pipeThrough(createSSEParserStream())
@@ -753,19 +766,43 @@ export async function forwardChatCompletion(env, ctx, pool, reqBody) {
               model: modelName,
               chatId,
               streamIncludeUsage: Boolean(reqBody.stream_options?.include_usage),
+              onFinish: (usage) => {
+                const p = recordRequestOutcome(env, {
+                  poolId: pool.id,
+                  keyId: keyObj.id,
+                  model: modelName,
+                  protocol: 'openai',
+                  isStream: true,
+                  attempts,
+                  latencyMs: Date.now() - startedAt,
+                  success: true,
+                  statusCode: geminiResponse.status,
+                  promptTokens: usage.promptTokens,
+                  completionTokens: usage.completionTokens,
+                  totalTokens: usage.totalTokens,
+                }).catch(() => {});
+                if (ctx && typeof ctx.waitUntil === 'function') {
+                  ctx.waitUntil(p);
+                  return undefined;
+                }
+                return p;
+              },
             })
           )
           .pipeThrough(new TextEncoderStream());
 
-        return new Response(transformedStream, {
-          status: HTTP_STATUS.OK,
-          headers: {
-            'Content-Type': 'text/event-stream; charset=utf-8',
-            'Cache-Control': 'no-cache',
-            Connection: 'keep-alive',
-            ...CORS_HEADERS,
-          },
-        });
+        return {
+          response: new Response(transformedStream, {
+            status: HTTP_STATUS.OK,
+            headers: {
+              'Content-Type': 'text/event-stream; charset=utf-8',
+              'Cache-Control': 'no-cache',
+              Connection: 'keep-alive',
+              ...CORS_HEADERS,
+            },
+          }),
+          deferStats: true,
+        };
       }
 
       // 非流式：先读 text 再安全解析，避免 HTML/纯文本 502/503 抛错

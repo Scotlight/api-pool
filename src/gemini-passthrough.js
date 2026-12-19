@@ -3,11 +3,12 @@
 // - 兼容 /gemini/v1beta/...、/v1beta/...、/v1/models/{model}:{action}
 // - 仅缓冲一次请求体字节，失败切 Key 重试时复用原始请求体
 // - 剥离客户端认证头/参数，改用池内 Key 通过 x-goog-api-key 鉴权
-// - 零重编码直通上游响应流（支持 alt=sse 等全部原生特性）
+// - 零重编码直通上游响应流，并无损嗅探 usageMetadata 实时计入 Token 统计
 
 import { API_BASE_URL } from './constants.js';
 import { executeWithFailover } from './failover.js';
-import { normalizeModelName, CORS_HEADERS } from './utils.js';
+import { recordRequestOutcome } from './d1-storage.js';
+import { normalizeModelName, safeJsonParse, CORS_HEADERS } from './utils.js';
 
 const METHODS_WITH_BODY = new Set(['POST', 'PUT', 'PATCH']);
 
@@ -20,10 +21,7 @@ const STRIPPED_REQUEST_HEADERS = new Set([
 ]);
 
 /**
- * 解析原生 Gemini 透传路径
- * 支持可选 /gemini 前缀
- * @param {string} pathname
- * @returns {{ geminiPath: string, modelName: string, action: string, isModelList: boolean } | null}
+ * 解析原生 Gemini 透传路径（支持可选 /gemini 前缀）
  */
 export function parseGeminiPassthroughPath(pathname) {
   if (!pathname || typeof pathname !== 'string') return null;
@@ -34,7 +32,6 @@ export function parseGeminiPassthroughPath(pathname) {
       ? '/'
       : pathname;
 
-  // 1. 模型列表：/v1beta/models 或 /v1/models
   const listMatch = stripped.match(/^\/(v1beta|v1)\/models\/?$/);
   if (listMatch) {
     return {
@@ -45,15 +42,10 @@ export function parseGeminiPassthroughPath(pathname) {
     };
   }
 
-  // 2. 模型动作：/v1beta/models/{model}:{action} 或 /v1/models/{model}:{action}
   const actionMatch = stripped.match(/^\/(v1beta|v1)\/models\/([^/:]+):([^/]+)$/);
   if (actionMatch) {
     let rawModel = actionMatch[2];
-    try {
-      rawModel = decodeURIComponent(rawModel);
-    } catch {
-      // keep rawModel
-    }
+    try { rawModel = decodeURIComponent(rawModel); } catch {}
     return {
       geminiPath: stripped,
       modelName: normalizeModelName(rawModel),
@@ -62,15 +54,10 @@ export function parseGeminiPassthroughPath(pathname) {
     };
   }
 
-  // 3. 获取单个模型元数据：/v1beta/models/{model}
   const modelGetMatch = stripped.match(/^\/v1beta\/models\/([^/:]+)$/);
   if (modelGetMatch) {
     let rawModel = modelGetMatch[1];
-    try {
-      rawModel = decodeURIComponent(rawModel);
-    } catch {
-      // keep rawModel
-    }
+    try { rawModel = decodeURIComponent(rawModel); } catch {}
     return {
       geminiPath: stripped,
       modelName: normalizeModelName(rawModel),
@@ -79,7 +66,6 @@ export function parseGeminiPassthroughPath(pathname) {
     };
   }
 
-  // 4. 其他 /v1beta/... 端点直接透传
   if (stripped.startsWith('/v1beta/')) {
     return {
       geminiPath: stripped,
@@ -92,35 +78,102 @@ export function parseGeminiPassthroughPath(pathname) {
   return null;
 }
 
-/**
- * 过滤并构造发往上游 Gemini 的安全请求头
- */
 function buildUpstreamHeaders(incomingHeaders) {
   const headers = new Headers();
   for (const [key, value] of incomingHeaders.entries()) {
     const lower = key.toLowerCase();
-    if (STRIPPED_REQUEST_HEADERS.has(lower) || lower.startsWith('cf-')) {
-      continue;
-    }
+    if (STRIPPED_REQUEST_HEADERS.has(lower) || lower.startsWith('cf-')) continue;
     headers.set(key, value);
   }
   return headers;
 }
 
+function extractUsageFromMetadata(meta) {
+  if (!meta || typeof meta !== 'object') {
+    return { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+  }
+  const promptTokens = Number(meta.promptTokenCount || 0);
+  const completionTokens = Number(meta.candidatesTokenCount || 0) + Number(meta.thoughtsTokenCount || 0);
+  const totalTokens = Number(meta.totalTokenCount || (promptTokens + completionTokens));
+  return { promptTokens, completionTokens, totalTokens };
+}
+
 /**
- * 透明透传原生 Gemini API 请求（自动 Key 轮换、冷却与重试）
+ * 创建零改动的字节流嗅探器：原样透传每一字节，仅在尾段提取 usageMetadata 计数
+ */
+function createPassthroughUsageTap(onFinish) {
+  const decoder = new TextDecoder();
+  let tail = '';
+  let lastUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+
+  const scan = (text) => {
+    const combined = tail + text;
+    const pMatch = combined.match(/"promptTokenCount"\s*:\s*(\d+)/g);
+    const cMatch = combined.match(/"candidatesTokenCount"\s*:\s*(\d+)/g);
+    const thMatch = combined.match(/"thoughtsTokenCount"\s*:\s*(\d+)/g);
+    const tMatch = combined.match(/"totalTokenCount"\s*:\s*(\d+)/g);
+
+    if (pMatch) {
+      const m = pMatch[pMatch.length - 1].match(/(\d+)/);
+      if (m) lastUsage.promptTokens = Number(m[1]);
+    }
+    if (cMatch) {
+      const m = cMatch[cMatch.length - 1].match(/(\d+)/);
+      if (m) lastUsage.completionTokens = Number(m[1]);
+    }
+    if (thMatch) {
+      const m = thMatch[thMatch.length - 1].match(/(\d+)/);
+      if (m) lastUsage._thoughts = Number(m[1]);
+    }
+    if (tMatch) {
+      const m = tMatch[tMatch.length - 1].match(/(\d+)/);
+      if (m) lastUsage.totalTokens = Number(m[1]);
+    }
+    tail = combined.slice(-512);
+  };
+
+  return new TransformStream({
+    transform(chunk, controller) {
+      controller.enqueue(chunk);
+      try {
+        scan(decoder.decode(chunk, { stream: true }));
+      } catch {}
+    },
+    flush() {
+      try { scan(decoder.decode()); } catch {}
+      const completionTokens = lastUsage.completionTokens + (lastUsage._thoughts || 0);
+      const totalTokens = lastUsage.totalTokens || (lastUsage.promptTokens + completionTokens);
+      if (typeof onFinish === 'function') {
+        return onFinish({
+          promptTokens: lastUsage.promptTokens || 0,
+          completionTokens,
+          totalTokens,
+        });
+      }
+    },
+  });
+}
+
+/**
+ * 透明透传原生 Gemini API 请求（自动 Key 轮换、冷却、重试与实时 Token 计量）
  */
 export async function forwardGeminiPassthrough(env, ctx, request, pool, parsedPath) {
   const method = request.method.toUpperCase();
   const hasBody = METHODS_WITH_BODY.has(method);
   const bodyBuffer = hasBody ? await request.arrayBuffer() : null;
 
-  // 移除客户端携带的 key / apikey，保留其他所有查询参数（如 alt=sse、pageSize 等）
   const incomingUrl = new URL(request.url);
   const cleanParams = new URLSearchParams(incomingUrl.searchParams);
   cleanParams.delete('key');
   cleanParams.delete('apikey');
   const search = cleanParams.toString() ? `?${cleanParams.toString()}` : '';
+
+  const isStream =
+    parsedPath.action === 'streamGenerateContent' ||
+    cleanParams.get('alt') === 'sse';
+  const shouldMeterTokens =
+    parsedPath.action === 'generateContent' ||
+    parsedPath.action === 'streamGenerateContent';
 
   const baseHeaders = buildUpstreamHeaders(request.headers);
   const targetUrl = `${API_BASE_URL}${parsedPath.geminiPath}${search}`;
@@ -131,21 +184,16 @@ export async function forwardGeminiPassthrough(env, ctx, request, pool, parsedPa
     pool,
     modelName: parsedPath.modelName,
     responseFormat: 'gemini',
-    executeAttempt: async (keyObj) => {
+    protocol: 'gemini',
+    isStream,
+    executeAttempt: async (keyObj, meta = {}) => {
       const upstreamHeaders = new Headers(baseHeaders);
       upstreamHeaders.set('x-goog-api-key', keyObj.key);
 
-      const fetchOptions = {
-        method,
-        headers: upstreamHeaders,
-      };
-      if (bodyBuffer !== null) {
-        fetchOptions.body = bodyBuffer.slice(0);
-      }
+      const fetchOptions = { method, headers: upstreamHeaders };
+      if (bodyBuffer !== null) fetchOptions.body = bodyBuffer.slice(0);
 
       const upstreamResponse = await fetch(targetUrl, fetchOptions);
-
-      // 非 2xx 原样交回 failover.js 进行分类、冷却与切 Key 重试
       if (!upstreamResponse.ok) {
         return upstreamResponse;
       }
@@ -155,6 +203,60 @@ export async function forwardGeminiPassthrough(env, ctx, request, pool, parsedPa
       responseHeaders.delete('transfer-encoding');
       for (const [k, v] of Object.entries(CORS_HEADERS)) {
         responseHeaders.set(k, v);
+      }
+
+      // 流式透传：零改写字节流，仅在末尾提取 usageMetadata 上报
+      if (shouldMeterTokens && isStream && upstreamResponse.body) {
+        const startedAt = meta.startedAt || Date.now();
+        const attempts = meta.attempts || 1;
+        const tappedStream = upstreamResponse.body.pipeThrough(
+          createPassthroughUsageTap((usage) => {
+            const p = recordRequestOutcome(env, {
+              poolId: pool.id,
+              keyId: keyObj.id,
+              model: parsedPath.modelName,
+              protocol: 'gemini',
+              isStream: true,
+              attempts,
+              latencyMs: Date.now() - startedAt,
+              success: true,
+              statusCode: upstreamResponse.status,
+              promptTokens: usage.promptTokens,
+              completionTokens: usage.completionTokens,
+              totalTokens: usage.totalTokens,
+            }).catch(() => {});
+            if (ctx && typeof ctx.waitUntil === 'function') {
+              ctx.waitUntil(p);
+              return undefined;
+            }
+            return p;
+          })
+        );
+
+        return {
+          response: new Response(tappedStream, {
+            status: upstreamResponse.status,
+            statusText: upstreamResponse.statusText,
+            headers: responseHeaders,
+          }),
+          deferStats: true,
+        };
+      }
+
+      // 非流式 generateContent：读取原文本提取 usageMetadata，原样返回字节
+      if (shouldMeterTokens && !isStream) {
+        const rawText = await upstreamResponse.text();
+        const parsed = safeJsonParse(rawText, null);
+        const usage = extractUsageFromMetadata(parsed?.usageMetadata);
+        responseHeaders.delete('content-length');
+        return {
+          response: new Response(rawText, {
+            status: upstreamResponse.status,
+            statusText: upstreamResponse.statusText,
+            headers: responseHeaders,
+          }),
+          usage,
+        };
       }
 
       return new Response(upstreamResponse.body, {
