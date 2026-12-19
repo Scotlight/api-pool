@@ -27,7 +27,7 @@ import { generateLoginHTML, generateDashboardHTML } from './admin-ui-new.js';
 import { generateCreatePoolHTML } from './pool-create-ui.js';
 import { generatePoolDetailHTML } from './pool-detail-ui.js';
 import { generateModelsHTML } from './models-ui.js';
-import { routeApiRequest, handleGetModels, handleGetModelsDetailsAdmin } from './api-handlers.js';
+import { routeApiRequest, handleGetModels, handleGetModelsDetailsAdmin, handleSyncFreeModels } from './api-handlers.js';
 import { getEnrichedPoolsDashboard } from './pool-manager.js';
 import { getModelCacheStatus } from './model-fetcher.js';
 
@@ -137,6 +137,13 @@ export default {
         }
         const forceRefresh = url.searchParams.get("refresh") === "1";
         return await handleGetModelsDetailsAdmin(env, forceRefresh);
+      }
+
+      if (path === "/api/models/sync-free" && method === "POST") {
+        if (!(await verifyAdminRequest(env, request))) {
+          return jsonResponse({ success: false, message: "未授权：请先登录" }, HTTP_STATUS.UNAUTHORIZED);
+        }
+        return await handleSyncFreeModels(env);
       }
 
       const poolDetailMatch = path.match(/^\/admin\/pools\/([^\/]+)$/);

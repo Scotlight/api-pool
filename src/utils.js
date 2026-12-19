@@ -323,6 +323,25 @@ export function isGeoBlockedError(errorText) {
 }
 
 /**
+ * 判断 429 是否为“该模型无免费额度（limit: 0）”
+ */
+export function isZeroQuotaError(errorObj, errorText) {
+  const details = errorObj?.error?.details;
+  if (Array.isArray(details)) {
+    for (const detail of details) {
+      const violations = detail?.violations;
+      if (Array.isArray(violations)) {
+        for (const v of violations) {
+          if (v?.quotaValue === '0' || v?.quotaValue === 0) return true;
+        }
+      }
+    }
+  }
+  const lower = (errorText || '').toLowerCase();
+  return /limit:\s*0\b/.test(lower) && (lower.includes('free_tier') || lower.includes('freetier') || lower.includes('quota'));
+}
+
+/**
  * 判断 429 是否为每日配额（RPD / PerDay / FreeTier Daily）耗尽
  */
 export function isDailyQuotaError(errorObj, errorText) {
@@ -410,6 +429,23 @@ export function classifyGeminiError(status, errorText, headers, modelName = '', 
 
   // 2. 429 Too Many Requests
   if (status === 429) {
+    // 免费层级下某些模型明确返回 limit: 0（无免费额度，绝非临时耗尽）
+    if (isZeroQuotaError(errorObj, errorText)) {
+      return {
+        shouldRetry: false,
+        shouldCooldown: false,
+        scope: 'model',
+        modelKey: modelName || GLOBAL_MODEL_KEY,
+        reason: null,
+        cooldownUntil: 0,
+        isGeoBlocked: false,
+        isZeroQuota: true,
+        isRateLimit: true,
+        isServerError: false,
+        message,
+      };
+    }
+
     if (isDailyQuotaError(errorObj, errorText)) {
       const nextMidnight = getNextPacificMidnightMs(now);
       return {

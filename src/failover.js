@@ -11,7 +11,9 @@ import {
   COOLDOWN_REASONS,
   HTTP_STATUS,
   ERROR_TYPES,
+  POOL_TIERS,
 } from './constants.js';
+import { learnModelAsPaidOnly } from './free-tier-sync.js';
 import {
   getActiveCooldowns,
   setKeyCooldown,
@@ -551,6 +553,10 @@ export async function executeWithFailover({
         lastError: cls.message,
       }),
     ];
+
+    if (cls.isZeroQuota && pool.tier === POOL_TIERS.FREE && normalizedModel && normalizedModel !== GLOBAL_MODEL_KEY) {
+      bgTasks.push(learnModelAsPaidOnly(env, normalizedModel));
+    }
 
     if (cls.shouldCooldown) {
       const modelKey = cls.modelKey || normalizedModel;

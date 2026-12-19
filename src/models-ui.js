@@ -300,7 +300,8 @@ export function generateModelsHTML() {
       </div>
       <div class="head-actions">
         <a href="/v1/models" class="btn btn-secondary" target="_blank">${ICONS.external}OpenAI JSON</a>
-        <button type="button" class="btn btn-primary" id="forceRefreshBtn">${ICONS.refresh}强制刷新</button>
+        <button type="button" class="btn btn-secondary" id="syncFreeBtn">${ICONS.refresh}同步免费清单</button>
+        <button type="button" class="btn btn-primary" id="forceRefreshBtn">${ICONS.refresh}刷新模型</button>
       </div>
     </div>
 
@@ -517,10 +518,14 @@ export function generateModelsHTML() {
         renderModels();
 
         const cs = data.cache || {};
+        const fm = data.freeTierMeta || {};
+        const syncDesc = fm.isAutoSynced
+          ? '官方 pricing.md 已自动同步（' + fm.officialFreeCount + ' 免费 / ' + fm.officialPaidCount + ' 付费' + (fm.learnedPaidCount > 0 ? ' · 运行时识别 ' + fm.learnedPaidCount : '') + '）'
+          : '当前使用内置基线清单（点击右侧同步最新官方文档）';
         const ageSec = cs.cacheAge !== null && cs.cacheAge !== undefined ? Math.floor(cs.cacheAge / 1000) : null;
         document.getElementById('cacheSubtitle').textContent =
-          '共加载 ' + allModels.length + ' 个模型 · ' +
-          (forceRefresh ? '刚刚已强制刷新' : (ageSec !== null ? '缓存已生成 ' + (ageSec < 60 ? ageSec + ' 秒前' : Math.floor(ageSec / 60) + ' 分钟前') : '已缓存 1 小时'));
+          '共 ' + allModels.length + ' 个模型（' + (data.freeTierCount ?? '-') + ' 个免费）· ' + syncDesc +
+          (forceRefresh ? ' · 已刷新' : (ageSec !== null ? ' · 缓存 ' + (ageSec < 60 ? ageSec + 's' : Math.floor(ageSec / 60) + 'm') : ''));
         if (forceRefresh) showToast('已刷新 ' + allModels.length + ' 个模型', 'success');
       } catch (err) {
         document.getElementById('loading').style.display = 'none';
@@ -541,6 +546,24 @@ export function generateModelsHTML() {
 
     document.getElementById('searchInput').addEventListener('input', renderModels);
     document.getElementById('forceRefreshBtn').addEventListener('click', () => loadModels(true));
+    document.getElementById('syncFreeBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('syncFreeBtn');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/models/sync-free', { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success) {
+          showToast(data.message || '免费清单已同步', 'success');
+          await loadModels(false);
+        } else {
+          showToast('同步失败: ' + (data.message || res.status), 'error');
+        }
+      } catch (err) {
+        showToast('同步失败: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
 
     loadModels(false);
   </script>

@@ -3,6 +3,7 @@
 
 import { loadAuthKeyMapping, loadPoolConfig } from './d1-storage.js';
 import { HTTP_STATUS, ERROR_TYPES, POOL_TIERS, isFreeTierModel } from './constants.js';
+import { isModelFreeDynamic } from './free-tier-sync.js';
 import { normalizeModelName } from './utils.js';
 
 /**
@@ -143,14 +144,19 @@ export async function routeRequest(env, authKey, modelName) {
     };
   }
 
-  // 3. 检查模型是否允许
-  if (modelName && !isModelAllowed(pool, modelName)) {
-    return {
-      success: false,
-      error: getModelBlockReason(pool, modelName),
-      errorType: ERROR_TYPES.MODEL_NOT_ALLOWED,
-      statusCode: HTTP_STATUS.FORBIDDEN,
-    };
+  // 3. 检查模型是否允许（免费层级池自动联动官方同步清单与运行时 limit: 0 学习结果）
+  if (modelName) {
+    const allowed = pool.tier === POOL_TIERS.FREE
+      ? (await isModelFreeDynamic(env, modelName)) && (!pool.allowedModels?.length || pool.allowedModels.some((a) => normalizeModelName(a) === normalizeModelName(modelName)))
+      : isModelAllowed(pool, modelName);
+    if (!allowed) {
+      return {
+        success: false,
+        error: getModelBlockReason(pool, modelName),
+        errorType: ERROR_TYPES.MODEL_NOT_ALLOWED,
+        statusCode: HTTP_STATUS.FORBIDDEN,
+      };
+    }
   }
 
   // 4. 检查池中是否至少有一个启用的 Key

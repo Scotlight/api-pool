@@ -68,6 +68,13 @@ CREATE TABLE IF NOT EXISTS usage_buckets (
   PRIMARY KEY (pool_id, bucket_minute)
 );
 
+-- 系统元数据表：保存自动同步的免费层级模型清单与运行时学习记录
+CREATE TABLE IF NOT EXISTS system_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_pools_updated ON pools(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_auth_pool ON auth_mappings(pool_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);

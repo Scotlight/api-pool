@@ -13,6 +13,7 @@ import { COOLDOWN_REASONS, GLOBAL_MODEL_KEY } from '../src/constants.js';
 import { clearCache } from '../src/d1-storage.js';
 import { clearLocalCooldownCache } from '../src/failover.js';
 import { convertOpenAIToGemini, convertGeminiToOpenAI } from '../src/gemini-forward.js';
+import { parseFreeTierModelsFromPricingDoc, clearFreeTierMemoryCache } from '../src/free-tier-sync.js';
 
 // ==================== 轻量内存 D1 Mock ====================
 function createMockD1() {
@@ -22,6 +23,7 @@ function createMockD1() {
   const cooldowns = new Map(); // `${pool_id}::${key_id}::${model}` -> row
   const keyStats = new Map();  // `${pool_id}::${key_id}` -> row
   const usageBuckets = new Map(); // `${pool_id}::${bucket_minute}` -> row
+  const systemMeta = new Map(); // key -> { key, value, updated_at }
 
   function exec(sql, params) {
     const s = sql.replace(/\s+/g, ' ').trim();
@@ -303,6 +305,17 @@ function createMockD1() {
         if (v.bucket_minute < params[0]) { usageBuckets.delete(k); changes++; }
       }
       return { results: [], meta: { changes } };
+    }
+
+    // system_meta
+    if (upper.includes('INTO SYSTEM_META')) {
+      const [key, value, updated_at] = params;
+      systemMeta.set(key, { key, value, updated_at });
+      return { results: [], meta: { changes: 1 } };
+    }
+    if (upper.startsWith('SELECT VALUE, UPDATED_AT FROM SYSTEM_META WHERE KEY = ?')) {
+      const row = systemMeta.get(params[0]);
+      return { results: row ? [{ value: row.value, updated_at: row.updated_at }] : [] };
     }
 
     throw new Error(`Unhandled mock SQL: ${s}`);
@@ -807,6 +820,84 @@ await test('Free-tier pool auto-allows free models and blocks paid-only models o
     assert.equal(okAfterSwitch.status, 200);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+// 7. Auto free-tier pricing parser & runtime limit: 0 learning
+await test('Auto free-tier pricing parser & runtime limit:0 learning work cleanly', async () => {
+  clearCache();
+  clearLocalCooldownCache();
+  clearFreeTierMemoryCache();
+
+  const sampleMd = `
+## Gemini Test Free {#gemini-test-free}
+*\`gemini-test-free\`*
+<table><tr><th>Feature</th><th>Free Tier</th><th>Paid Tier</th></tr><tr><td>Input</td><td>Free of charge</td><td>$0.10</td></tr></table>
+
+## Gemini Test Paid {#gemini-test-paid}
+*\`gemini-test-paid\`*
+<table><tr><th>Feature</th><th>Free Tier</th><th>Paid Tier</th></tr><tr><td>Input</td><td>Not available</td><td>$2.00</td></tr></table>
+
+## [Gemma 9](https://example.com) {#gemma-9}
+<table><tr><th>Feature</th><th>Free Tier</th><th>Paid Tier</th></tr><tr><td>Input</td><td>Free of charge</td><td>Not available</td></tr></table>
+`;
+  const parsed = parseFreeTierModelsFromPricingDoc(sampleMd);
+  assert.ok(parsed.freeModels.includes('gemini-test-free'));
+  assert.ok(parsed.freeModels.includes('gemma-9*'));
+  assert.ok(parsed.paidOnlyModels.includes('gemini-test-paid'));
+
+  const env = makeEnv();
+  const loginRes = await worker.fetch(new Request('https://example.com/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: env.ADMIN_PASSWORD }),
+  }), env);
+  const cookie = loginRes.headers.get('Set-Cookie').split(';')[0];
+
+  const createRes = await worker.fetch(new Request('https://example.com/api/pools', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    body: JSON.stringify({
+      name: 'Auto Learn Pool',
+      tier: 'free',
+      geminiKeys: ['AIzaSyLEARN_KEY_00000000000000000001'],
+    }),
+  }), env);
+  const { pool } = await createRes.json();
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    error: {
+      code: 429,
+      message: 'Quota exceeded for metric: free_tier_requests, limit: 0, model: gemini-3.6-flash',
+      details: [{ violations: [{ quotaValue: '0' }] }],
+    },
+  }), { status: 429, headers: { 'Content-Type': 'application/json' } });
+
+  try {
+    // First call hits Google limit:0 -> returns 429 without cooling key, AND learns gemini-3.6-flash is paid-only!
+    const r1 = await worker.fetch(new Request('https://example.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pool.authKey}` },
+      body: JSON.stringify({ model: 'gemini-3.6-flash', messages: [{ role: 'user', content: 'hi' }] }),
+    }), env);
+    assert.equal(r1.status, 429);
+
+    // Key must NOT be cooled!
+    const detailRes = await worker.fetch(new Request(`https://example.com/api/pools/${pool.id}`, { headers: { Cookie: cookie } }), env);
+    const detail = await detailRes.json();
+    assert.equal(detail.pool.cooldownSummary.healthy, 1);
+
+    // Second call is immediately blocked with 403 by the learned paid-only list!
+    const r2 = await worker.fetch(new Request('https://example.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pool.authKey}` },
+      body: JSON.stringify({ model: 'gemini-3.6-flash', messages: [{ role: 'user', content: 'hi' }] }),
+    }), env);
+    assert.equal(r2.status, 403);
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearFreeTierMemoryCache();
   }
 });
 

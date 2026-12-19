@@ -8,7 +8,6 @@ import {
   BASE_CSS,
   THEME_TOGGLE_JS,
 } from './ui-theme.js';
-import { FREE_TIER_MODELS } from './constants.js';
 
 export function generateCreatePoolHTML() {
   return `<!DOCTYPE html>
@@ -308,7 +307,7 @@ export function generateCreatePoolHTML() {
                 <span class="tier-card-desc">放行全部模型（包含 Carbon、Neon、Pro、生图、Lyria 等），仍可通过下方白名单手动限定。</span>
               </label>
             </div>
-            <p class="field-help" id="tierHint">已内置 ${FREE_TIER_MODELS.length} 个官方免费层级模型（依据 Google 官方 pricing 文档核对），无需手动挑选。</p>
+            <p class="field-help" id="tierHint">自动同步 Google 官方 pricing.md 清单（每 24 小时更新），并会在运行时自动学习 limit: 0 的付费模型。</p>
           </div>
         </div>
 
@@ -453,7 +452,7 @@ export function generateCreatePoolHTML() {
       tierFreeCard.classList.toggle('selected', val === 'free');
       tierPaidCard.classList.toggle('selected', val === 'paid');
       tierHint.textContent = val === 'free'
-        ? '已内置 ${FREE_TIER_MODELS.length} 个官方免费层级模型（依据 Google 官方 pricing 文档核对），/v1/models 也会自动只返回免费模型。'
+        ? '自动同步 Google 官方 pricing.md 清单（每 24 小时更新），并在运行时自动识别 limit: 0 的付费模型；/v1/models 也会自动只返回免费模型。'
         : '付费层级默认放行上游全部模型，可在下方白名单中按需限制。';
     }
     document.querySelectorAll('input[name="poolTier"]').forEach((r) => r.addEventListener('change', syncTierUI));

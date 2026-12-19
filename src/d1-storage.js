@@ -85,6 +85,11 @@ export async function initializeDatabase(db) {
           tokens INTEGER NOT NULL DEFAULT 0,
           PRIMARY KEY (pool_id, bucket_minute)
         )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS system_meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`),
         db.prepare(`CREATE INDEX IF NOT EXISTS idx_pools_updated ON pools(updated_at DESC)`),
         db.prepare(`CREATE INDEX IF NOT EXISTS idx_auth_pool ON auth_mappings(pool_id)`),
         db.prepare(`CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)`),

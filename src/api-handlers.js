@@ -15,7 +15,8 @@ import {
   validatePoolConfig,
 } from './pool-manager.js';
 import { jsonResponse, errorResponse, obfuscateKey, Logger } from './utils.js';
-import { HTTP_STATUS, ERROR_TYPES, isFreeTierModel, FREE_TIER_MODELS } from './constants.js';
+import { HTTP_STATUS, ERROR_TYPES, POOL_TIERS } from './constants.js';
+import { getFreeTierState, syncFreeTierRegistry, checkModelIsFree } from './free-tier-sync.js';
 import { getGeminiModelsFromPool, getModelCacheStatus } from './model-fetcher.js';
 import { extractAuthKey, findPoolByAuthKey, isModelAllowed } from './routing.js';
 
@@ -229,8 +230,14 @@ export async function handleGetModels(env, request = null) {
     }
 
     const models = await getGeminiModelsFromPool(allGeminiKeys);
+    const freeState = targetPool?.tier === POOL_TIERS.FREE
+      ? await getFreeTierState(env, { autoSync: false })
+      : null;
     const filtered = targetPool
-      ? models.filter(m => isModelAllowed(targetPool, m.id))
+      ? models.filter((m) => {
+          if (targetPool.tier === POOL_TIERS.FREE && !checkModelIsFree(m.id, freeState)) return false;
+          return isModelAllowed({ ...targetPool, tier: POOL_TIERS.PAID }, m.id);
+        })
       : models;
 
     const openAiModels = filtered.map(model => ({
@@ -269,15 +276,26 @@ export async function handleGetModelsDetailsAdmin(env, forceRefresh = false) {
         allGeminiKeys.push(...pool.geminiKeys.filter(k => k.enabled).map(k => k.key));
       }
     }
-    const models = await getGeminiModelsFromPool(allGeminiKeys, forceRefresh);
+    const [models, freeState] = await Promise.all([
+      getGeminiModelsFromPool(allGeminiKeys, forceRefresh),
+      getFreeTierState(env, { autoSync: true }),
+    ]);
     return jsonResponse({
       success: true,
       models: models.map((m) => ({
         ...m,
-        isFree: isFreeTierModel(m.id),
+        isFree: checkModelIsFree(m.id, freeState),
       })),
-      freeTierCount: models.filter((m) => isFreeTierModel(m.id)).length,
-      knownFreeListCount: FREE_TIER_MODELS.length,
+      freeTierCount: models.filter((m) => checkModelIsFree(m.id, freeState)).length,
+      freeTierMeta: {
+        source: freeState.source,
+        syncedAt: freeState.syncedAt,
+        isAutoSynced: freeState.isAutoSynced,
+        officialFreeCount: freeState.freeModels.length,
+        officialPaidCount: freeState.paidOnlyModels.length,
+        learnedPaidCount: freeState.learnedPaid.length,
+        learnedPaid: freeState.learnedPaid,
+      },
       cache: getModelCacheStatus(),
     });
   } catch (error) {
@@ -288,6 +306,31 @@ export async function handleGetModelsDetailsAdmin(env, forceRefresh = false) {
       HTTP_STATUS.INTERNAL_ERROR
     );
   }
+}
+
+export async function handleSyncFreeModels(env) {
+  const result = await syncFreeTierRegistry(env);
+  if (!result.success) {
+    return errorResponse(
+      '同步官方免费模型清单失败: ' + result.error,
+      ERROR_TYPES.SERVER_ERROR,
+      HTTP_STATUS.BAD_GATEWAY
+    );
+  }
+  const state = await getFreeTierState(env, { autoSync: false });
+  return jsonResponse({
+    success: true,
+    message: `已同步官方清单：${result.registry.freeModels.length} 个免费 / ${result.registry.paidOnlyModels.length} 个付费专属`,
+    freeTierMeta: {
+      source: state.source,
+      syncedAt: state.syncedAt,
+      isAutoSynced: true,
+      officialFreeCount: state.freeModels.length,
+      officialPaidCount: state.paidOnlyModels.length,
+      learnedPaidCount: state.learnedPaid.length,
+      learnedPaid: state.learnedPaid,
+    },
+  });
 }
 
 export async function routeApiRequest(request, env) {
