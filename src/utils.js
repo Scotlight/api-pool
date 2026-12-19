@@ -1,10 +1,15 @@
 // ==================== 工具函数模块 ====================
-// 通用工具函数：ID生成、Key混淆、JSON响应等
+// 通用工具函数：ID 生成、Key 混淆、HTML/JS 转义、太平洋时间零点计算、错误分类
 
-import { HTTP_STATUS } from './constants.js';
+import {
+  HTTP_STATUS,
+  DEFAULT_COOLDOWN_CONFIG,
+  COOLDOWN_REASONS,
+  GLOBAL_MODEL_KEY,
+} from './constants.js';
 
 // ==================== 日志类 ====================
-let logLevel = "debug"; // debug, info, warn, error
+let logLevel = "info"; // debug, info, warn, error
 
 export class Logger {
   static debug(message, ...args) {
@@ -36,362 +41,535 @@ export function setLogLevel(level) {
   }
 }
 
-/**
- * 生成唯一ID（使用 crypto.randomUUID）
- * 格式：prefix-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
- * 只包含字母、数字，所有调用商都支持
- * @param {string} prefix - ID前缀
- * @returns {string} 唯一ID
- */
+// ==================== ID / 密钥生成 ====================
 export function generateId(prefix = "pool") {
-  // 使用 crypto.randomUUID 确保加密安全性
-  const uuid = crypto.randomUUID();
-  // 移除连字符得到 32 字符的安全随机字符串
-  const randomPart = uuid.replace(/-/g, '');
+  const randomPart = crypto.randomUUID().replace(/-/g, '');
   return `${prefix}-${randomPart}`;
 }
 
-/**
- * 生成池的 authKey（使用 crypto.randomUUID）
- * 格式：sk-pool-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
- * 确保所有字符都是 OpenAI/Gemini 兼容的（只包含字母、数字、连字符）
- * @returns {string} 格式为 sk-pool-xxxx 的authKey
- */
 export function generatePoolAuthKey() {
-  // 使用 crypto.randomUUID 生成 UUID
-  const uuid = crypto.randomUUID();
-  // 移除 UUID 中的连字符，转换为小写
-  const randomPart = uuid.replace(/-/g, '').substring(0, 32);
+  const randomPart = crypto.randomUUID().replace(/-/g, '').substring(0, 32);
   return `sk-pool-${randomPart}`;
 }
 
-/**
- * 生成池ID（别名函数）
- * @returns {string} 池ID
- */
 export function generatePoolId() {
   return generateId('pool');
 }
 
-/**
- * 生成authKey（别名函数）
- * @returns {string} authKey
- */
 export function generateAuthKey() {
   return generatePoolAuthKey();
 }
 
-/**
- * 生成随机密钥（使用 crypto.randomUUID）
- * 只包含字母、数字，所有调用商都支持
- * @param {number} length - 密钥长度（最多 32 字符）
- * @returns {string} 随机密钥
- */
+export function generateKeyId(existingKeys = []) {
+  const existingIds = new Set(existingKeys.map(k => k.id).filter(Boolean));
+  let idx = existingKeys.length + 1;
+  while (existingIds.has(`key_${idx}`)) idx++;
+  // Avoid collision after deletions by mixing short random suffix if needed
+  return `key_${idx}_${crypto.randomUUID().replace(/-/g, '').slice(0, 6)}`;
+}
+
 export function generateRandomKey(length = 32) {
-  // 如果需要很长的密钥，组合多个 UUID
   const uuidCount = Math.ceil(length / 32);
   let result = '';
-  
   for (let i = 0; i < uuidCount; i++) {
-    const uuid = crypto.randomUUID();
-    result += uuid.replace(/-/g, '');
+    result += crypto.randomUUID().replace(/-/g, '');
   }
-  
   return result.substring(0, length);
 }
 
-/**
- * 混淆Key显示（只显示开头和结尾）
- * @param {string} key - 要混淆的Key
- * @returns {string} 混淆后的Key
- */
 export function obfuscateKey(key) {
   if (!key || key.length < 12) return "***";
   return key.substring(0, 8) + "..." + key.substring(key.length - 4);
 }
 
-/**
- * 创建JSON响应
- * @param {Object} data - 响应数据
- * @param {number} status - HTTP状态码
- * @param {Object} headers - 额外的响应头
- * @returns {Response} Response对象
- */
+// ==================== HTTP 响应工具 ====================
+export const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, x-goog-api-key, x-goog-api-client, anthropic-version",
+  "Access-Control-Expose-Headers": "Retry-After, X-Pool-Key-Id, X-Pool-Attempts, X-Pool-Next-Reset",
+};
+
 export function jsonResponse(data, status = HTTP_STATUS.OK, headers = {}) {
   return new Response(JSON.stringify(data, null, 2), {
     status,
     headers: {
-      "Content-Type": "application/json",
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
-      ...headers
-    }
+      "Content-Type": "application/json; charset=utf-8",
+      ...CORS_HEADERS,
+      ...headers,
+    },
   });
 }
 
-/**
- * 创建HTML响应
- * @param {string} html - HTML内容
- * @param {number} status - HTTP状态码
- * @returns {Response} Response对象
- */
-export function htmlResponse(html, status = HTTP_STATUS.OK) {
+export function htmlResponse(html, status = HTTP_STATUS.OK, headers = {}) {
   return new Response(html, {
     status,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-    }
+      "X-Content-Type-Options": "nosniff",
+      ...headers,
+    },
   });
 }
 
-/**
- * 创建错误响应（OpenAI格式）
- * @param {string} message - 错误消息
- * @param {string} type - 错误类型
- * @param {number} status - HTTP状态码
- * @returns {Response} Response对象
- */
-export function errorResponse(message, type, status) {
+export function errorResponse(message, type, status, extraHeaders = {}, extraBody = {}) {
   return jsonResponse({
     error: {
       message,
       type,
       param: null,
-      code: null
-    }
-  }, status);
+      code: status,
+      ...extraBody,
+    },
+  }, status, extraHeaders);
 }
 
-/**
- * 验证必填字段
- * @param {Object} obj - 要验证的对象
- * @param {Array<string>} requiredFields - 必填字段列表
- * @returns {Object} { valid: boolean, missing: Array<string> }
- */
-export function validateRequiredFields(obj, requiredFields) {
-  const missing = requiredFields.filter(field => {
-    return obj[field] === undefined || obj[field] === null || obj[field] === '';
-  });
-  
-  return {
-    valid: missing.length === 0,
-    missing
-  };
+export function geminiErrorResponse(message, status = HTTP_STATUS.TOO_MANY_REQUESTS, grpcStatus = "RESOURCE_EXHAUSTED", extraHeaders = {}) {
+  return jsonResponse({
+    error: {
+      code: status,
+      message,
+      status: grpcStatus,
+    },
+  }, status, extraHeaders);
 }
 
-/**
- * 格式化时间戳为相对时间
- * @param {string} timestamp - ISO时间戳
- * @returns {string} 相对时间描述
- */
-export function formatRelativeTime(timestamp) {
-  if (!timestamp) return "从未";
-  
-  const now = Date.now();
-  const then = new Date(timestamp).getTime();
-  const diff = now - then;
-  
-  const seconds = Math.floor(diff / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-  
-  if (seconds < 60) return `${seconds}秒前`;
-  if (minutes < 60) return `${minutes}分钟前`;
-  if (hours < 24) return `${hours}小时前`;
-  return `${days}天前`;
+// ==================== 字符串与安全转义 ====================
+export function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-/**
- * 格式化数字（添加千分位）
- * @param {number} num - 数字
- * @returns {string} 格式化后的字符串
- */
-export function formatNumber(num) {
-  if (num === null || num === undefined) return "0";
-  return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+export function escapeJsString(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/\t/g, '\\t')
+    .replace(/</g, '\\x3c')
+    .replace(/>/g, '\\x3e');
 }
 
-/**
- * 深度克隆对象
- * @param {Object} obj - 要克隆的对象
- * @returns {Object} 克隆后的对象
- */
-export function deepClone(obj) {
-  return JSON.parse(JSON.stringify(obj));
-}
-
-/**
- * 安全解析JSON
- * @param {string} str - JSON字符串
- * @param {*} defaultValue - 解析失败时的默认值
- * @returns {*} 解析结果或默认值
- */
 export function safeJsonParse(str, defaultValue = null) {
   try {
     return JSON.parse(str);
-  } catch (e) {
+  } catch {
     return defaultValue;
   }
 }
 
-/**
- * 检查是否是有效的API Key格式
- * @param {string} key - API Key
- * @returns {boolean} 是否有效
- */
+export function deepClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
 export function isValidApiKey(key) {
   if (!key || typeof key !== 'string') return false;
-  
-  // Gemini API Key: AIza开头
-  if (key.startsWith('AIza')) return key.length > 20;
-  
-  // Pool Auth Key: sk-pool-开头
-  if (key.startsWith('sk-pool-')) return key.length > 15;
-  
+  const trimmed = key.trim();
+  if (trimmed.startsWith('sk-pool-')) return trimmed.length > 15;
+  return /^[a-zA-Z0-9\-_]{20,}$/.test(trimmed);
+}
+
+export function normalizeModelName(model) {
+  if (!model || typeof model !== 'string') return '';
+  return model.trim().replace(/^models\//, '');
+}
+
+// ==================== 太平洋时间零点计算（自动适配夏令时 PDT/PST） ====================
+/**
+ * 获取指定时间戳在某个时区下的年月日时分秒
+ */
+function getTimeZoneParts(timestampMs, timeZone) {
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+  const parts = formatter.formatToParts(new Date(timestampMs));
+  const map = {};
+  for (const part of parts) {
+    if (part.type !== 'literal') map[part.type] = parseInt(part.value, 10);
+  }
+  // Intl can return hour 24 for midnight in some engines
+  if (map.hour === 24) map.hour = 0;
+  return map;
+}
+
+/**
+ * 计算某个时区本地时间对应的 UTC 毫秒偏移量（local - utc）
+ */
+function getTimeZoneOffsetMs(timestampMs, timeZone) {
+  const parts = getTimeZoneParts(timestampMs, timeZone);
+  const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  const roundedTs = Math.floor(timestampMs / 1000) * 1000;
+  return asUtc - roundedTs;
+}
+
+/**
+ * 返回下一个美国太平洋时间（America/Los_Angeles）00:00:00 的 UTC 毫秒时间戳
+ * 自动处理 PST (UTC-8, 北京时间 16:00) 和 PDT (UTC-7, 北京时间 15:00) 切换
+ * @param {number} nowMs - 当前 UTC 毫秒时间戳
+ * @param {number} extraBufferMs - 额外缓冲毫秒数（避免踩点竞争）
+ */
+export function getNextPacificMidnightMs(nowMs = Date.now(), extraBufferMs = DEFAULT_COOLDOWN_CONFIG.MAX_DAILY_BACKOFF_EXTRA_MS) {
+  const tz = 'America/Los_Angeles';
+  const parts = getTimeZoneParts(nowMs, tz);
+  // 下一个太平洋日期的 00:00:00（以 UTC 构造初值）
+  const nextDateUtcGuess = Date.UTC(parts.year, parts.month - 1, parts.day + 1, 0, 0, 0);
+  // 两步收敛，确保在夏令时切换日（spring forward / fall back）也能精确命中 PT 零点
+  const offset1 = getTimeZoneOffsetMs(nextDateUtcGuess, tz);
+  const candidate1 = nextDateUtcGuess - offset1;
+  const offset2 = getTimeZoneOffsetMs(candidate1, tz);
+  const midnightMs = nextDateUtcGuess - offset2;
+  return midnightMs + extraBufferMs;
+}
+
+export function formatTimeInZone(timestampMs, timeZone) {
+  if (!timestampMs) return '';
+  const parts = getTimeZoneParts(timestampMs, timeZone);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)} ${pad(parts.hour)}:${pad(parts.minute)}:${pad(parts.second)}`;
+}
+
+export function getBJTimeString(timestampMs = Date.now()) {
+  return formatTimeInZone(timestampMs, 'Asia/Shanghai');
+}
+
+export function getPTTimeString(timestampMs = Date.now()) {
+  return formatTimeInZone(timestampMs, 'America/Los_Angeles');
+}
+
+export function formatResetTimes(timestampMs) {
+  return {
+    epochMs: timestampMs,
+    iso: new Date(timestampMs).toISOString(),
+    beijing: `${getBJTimeString(timestampMs)} CST`,
+    pacific: `${getPTTimeString(timestampMs)} PT`,
+  };
+}
+
+// ==================== 重试延迟解析与 Gemini 错误智能分类 ====================
+/**
+ * 解析 Google Retry-After 请求头和 RetryInfo.retryDelay（如 "37s", "1.5s", "2m"）
+ */
+export function parseRetryDelayMs(headers, errorObj) {
+  // 1. Check HTTP Retry-After header
+  if (headers) {
+    const retryAfter = typeof headers.get === 'function' ? headers.get('retry-after') : headers['retry-after'];
+    if (retryAfter) {
+      const sec = Number(retryAfter);
+      if (Number.isFinite(sec) && sec > 0) {
+        return Math.round(sec * 1000);
+      }
+      const dateMs = Date.parse(retryAfter);
+      if (!Number.isNaN(dateMs) && dateMs > Date.now()) {
+        return dateMs - Date.now();
+      }
+    }
+  }
+
+  // 2. Check Google RPC details -> RetryInfo.retryDelay
+  const details = errorObj?.error?.details;
+  if (Array.isArray(details)) {
+    for (const detail of details) {
+      if (detail?.retryDelay && typeof detail.retryDelay === 'string') {
+        const match = detail.retryDelay.match(/^([\d.]+)s$/i);
+        if (match) {
+          const sec = parseFloat(match[1]);
+          if (Number.isFinite(sec) && sec > 0) return Math.round(sec * 1000);
+        }
+      }
+    }
+  }
+
+  // 3. Fallback: parse "Please retry in 32.123s" from message text
+  const message = errorObj?.error?.message || '';
+  const msgMatch = message.match(/retry in\s+([\d.]+)\s*(ms|s|m)/i);
+  if (msgMatch) {
+    const value = parseFloat(msgMatch[1]);
+    const unit = msgMatch[2].toLowerCase();
+    if (Number.isFinite(value) && value > 0) {
+      if (unit === 'ms') return Math.round(value);
+      if (unit === 's') return Math.round(value * 1000);
+      if (unit === 'm') return Math.round(value * 60 * 1000);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * 判断错误是否为地区不支持（绝不能把 Key 误封一整天）
+ */
+export function isGeoBlockedError(errorText) {
+  const lower = (errorText || '').toLowerCase();
+  return (
+    lower.includes('user location is not supported') ||
+    lower.includes('location is not supported for the api use') ||
+    lower.includes('region not supported')
+  );
+}
+
+/**
+ * 判断 429 是否为每日配额（RPD / PerDay / FreeTier Daily）耗尽
+ */
+export function isDailyQuotaError(errorObj, errorText) {
+  const details = errorObj?.error?.details;
+  if (Array.isArray(details)) {
+    for (const detail of details) {
+      const violations = detail?.violations;
+      if (Array.isArray(violations)) {
+        for (const v of violations) {
+          const quotaId = String(v?.quotaId || '').toLowerCase();
+          const quotaMetric = String(v?.quotaMetric || '').toLowerCase();
+          const desc = String(v?.description || '').toLowerCase();
+          if (
+            quotaId.includes('perday') ||
+            quotaId.includes('daily') ||
+            quotaId.includes('rpd') ||
+            quotaMetric.includes('per_day') ||
+            quotaMetric.includes('daily') ||
+            desc.includes('per day')
+          ) {
+            return true;
+          }
+          // Explicitly per-minute -> NOT daily
+          if (quotaId.includes('perminute') || quotaMetric.includes('per_minute') || quotaId.includes('rpm')) {
+            return false;
+          }
+        }
+      }
+    }
+  }
+
+  const lower = (errorText || '').toLowerCase();
+  if (
+    lower.includes('perday') ||
+    lower.includes('per day') ||
+    lower.includes('daily quota') ||
+    lower.includes('requests per day') ||
+    lower.includes('quota exceeded for metric') && lower.includes('day')
+  ) {
+    return true;
+  }
+
+  // Note: "PerMinute" / "per minute" / "RPM" / "TPM" are short rate limits
   return false;
 }
 
 /**
- * 延迟函数
- * @param {number} ms - 延迟毫秒数
- * @returns {Promise} Promise
+ * 分类上游 Gemini API 错误，决定是否切 Key 重试以及冷却时长
+ * @returns {{
+ *   shouldRetry: boolean,
+ *   shouldCooldown: boolean,
+ *   scope: 'model'|'global',
+ *   reason: string|null,
+ *   cooldownUntil: number,
+ *   isGeoBlocked: boolean,
+ *   isRateLimit: boolean,
+ *   isServerError: boolean,
+ *   message: string
+ * }}
  */
+export function classifyGeminiError(status, errorText, headers, modelName = '', consecutiveErrors = 0, env = {}) {
+  const now = Date.now();
+  const errorObj = safeJsonParse(errorText, null);
+  const message = errorObj?.error?.message || (errorText ? String(errorText).slice(0, 500) : `HTTP ${status}`);
+
+  // 1. 地区限制：不冷却 Key，直接返回错误给客户端
+  if (isGeoBlockedError(errorText) || isGeoBlockedError(message)) {
+    return {
+      shouldRetry: false,
+      shouldCooldown: false,
+      scope: 'model',
+      modelKey: modelName || GLOBAL_MODEL_KEY,
+      reason: null,
+      cooldownUntil: 0,
+      isGeoBlocked: true,
+      isRateLimit: false,
+      isServerError: false,
+      message,
+    };
+  }
+
+  // Configurable thresholds from env
+  const rpmBaseMs = Number(env?.RPM_COOLDOWN_MS) || DEFAULT_COOLDOWN_CONFIG.RPM_COOLDOWN_MS;
+  const serverBaseMs = Number(env?.SERVER_ERROR_COOLDOWN_MS) || DEFAULT_COOLDOWN_CONFIG.SERVER_ERROR_BASE_MS;
+
+  // 2. 429 Too Many Requests
+  if (status === 429) {
+    if (isDailyQuotaError(errorObj, errorText)) {
+      const nextMidnight = getNextPacificMidnightMs(now);
+      return {
+        shouldRetry: true,
+        shouldCooldown: true,
+        scope: 'model',
+        modelKey: modelName || GLOBAL_MODEL_KEY,
+        reason: COOLDOWN_REASONS.DAILY_QUOTA,
+        cooldownUntil: nextMidnight,
+        isGeoBlocked: false,
+        isRateLimit: true,
+        isServerError: false,
+        message,
+      };
+    }
+
+    const parsedDelay = parseRetryDelayMs(headers, errorObj);
+    const shortDelay = parsedDelay
+      ? Math.min(Math.max(parsedDelay, DEFAULT_COOLDOWN_CONFIG.MIN_RETRY_DELAY_MS), DEFAULT_COOLDOWN_CONFIG.MAX_SHORT_COOLDOWN_MS)
+      : rpmBaseMs;
+
+    return {
+      shouldRetry: true,
+      shouldCooldown: true,
+      scope: 'model',
+      modelKey: modelName || GLOBAL_MODEL_KEY,
+      reason: COOLDOWN_REASONS.RATE_LIMIT_RPM,
+      cooldownUntil: now + shortDelay,
+      isGeoBlocked: false,
+      isRateLimit: true,
+      isServerError: false,
+      message,
+    };
+  }
+
+  // 3. 5xx 临时故障（500/502/503/504）：只做短冷却 + 指数退避，绝不整天禁用
+  if (status >= 500 && status <= 599) {
+    const backoffFactor = Math.min(Math.pow(2, Math.max(0, consecutiveErrors)), 16);
+    const delayMs = Math.min(serverBaseMs * backoffFactor, DEFAULT_COOLDOWN_CONFIG.SERVER_ERROR_MAX_MS);
+    return {
+      shouldRetry: true,
+      shouldCooldown: true,
+      scope: 'model',
+      modelKey: modelName || GLOBAL_MODEL_KEY,
+      reason: COOLDOWN_REASONS.SERVER_ERROR,
+      cooldownUntil: now + delayMs,
+      isGeoBlocked: false,
+      isRateLimit: false,
+      isServerError: true,
+      message,
+    };
+  }
+
+  // 4. 401 / 403 密钥无效、泄露、项目被停用：全局冷却 24 小时并自动切换下一个 Key
+  if (status === 401 || status === 403) {
+    const lower = message.toLowerCase();
+    const isModelPermission = lower.includes('billing') === false && lower.includes('model') && lower.includes('not allowed');
+    return {
+      shouldRetry: true,
+      shouldCooldown: true,
+      scope: isModelPermission ? 'model' : 'global',
+      modelKey: isModelPermission ? (modelName || GLOBAL_MODEL_KEY) : GLOBAL_MODEL_KEY,
+      reason: COOLDOWN_REASONS.AUTH_ERROR,
+      cooldownUntil: now + DEFAULT_COOLDOWN_CONFIG.AUTH_ERROR_COOLDOWN_MS,
+      isGeoBlocked: false,
+      isRateLimit: false,
+      isServerError: false,
+      message,
+    };
+  }
+
+  // 5. 400 / 404 等客户端参数错误（但注意 "API key not valid" 在 Gemini 有时返回 400!）
+  if (status === 400) {
+    const lower = (errorText || '').toLowerCase();
+    if (
+      lower.includes('api_key_invalid') ||
+      lower.includes('api key not valid') ||
+      lower.includes('api key expired') ||
+      lower.includes('api_key_expired')
+    ) {
+      return {
+        shouldRetry: true,
+        shouldCooldown: true,
+        scope: 'global',
+        modelKey: GLOBAL_MODEL_KEY,
+        reason: COOLDOWN_REASONS.AUTH_ERROR,
+        cooldownUntil: now + DEFAULT_COOLDOWN_CONFIG.AUTH_ERROR_COOLDOWN_MS,
+        isGeoBlocked: false,
+        isRateLimit: false,
+        isServerError: false,
+        message,
+      };
+    }
+  }
+
+  // 其他 4xx：不冷却、不重试，原样返回
+  return {
+    shouldRetry: false,
+    shouldCooldown: false,
+    scope: 'model',
+    modelKey: modelName || GLOBAL_MODEL_KEY,
+    reason: null,
+    cooldownUntil: 0,
+    isGeoBlocked: false,
+    isRateLimit: false,
+    isServerError: false,
+    message,
+  };
+}
+
+// ==================== Token 估算与其他辅助 ====================
 export function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-/**
- * 重试函数
- * @param {Function} fn - 要重试的函数
- * @param {number} maxRetries - 最大重试次数
- * @param {number} delay - 重试间隔（毫秒）
- * @returns {Promise} Promise
- */
 export async function retry(fn, maxRetries = 3, delay = 1000) {
   let lastError;
-
   for (let i = 0; i < maxRetries; i++) {
     try {
       return await fn();
     } catch (error) {
       lastError = error;
       if (i < maxRetries - 1) {
-        await sleep(delay * (i + 1)); // 递增延迟
+        await sleep(delay * (i + 1));
       }
     }
   }
-
   throw lastError;
 }
 
-/**
- * 获取北京时间字符串
- * @returns {string} 北京时间字符串（YYYY-MM-DD HH:mm:ss）
- */
-export function getBJTimeString() {
-  const date = new Date();
-  const bjTime = new Date(date.getTime() + 8 * 60 * 60 * 1000);
-  return bjTime.toISOString().replace("T", " ").substring(0, 19);
-}
-
-/**
- * 估算文本的token数量
- * @param {string} text - 要估算的文本
- * @param {boolean} isChatMessage - 是否为聊天消息
- * @param {string} textType - 文本类型: "normal", "image_prompt", "completion", "code"
- * @returns {number} - 估算的token数量
- */
-export function estimateTokenCount(text, isChatMessage = false, textType = "normal") {
+export function estimateTokenCount(text, isChatMessage = false) {
   if (!text) return 0;
-
-  // 计算中文字符数和总字符数
   const chineseChars = (text.match(/[\u4e00-\u9fa5]/g) || []).length;
-
-  // 计算代码块
-  const codeBlocks = text.match(/```[\s\S]*?```/g) || [];
-  let codeChars = 0;
-  for (const block of codeBlocks) {
-    codeChars += block.length;
-  }
-
-  // 计算ASCII符号字符（标点、数字等）
-  const symbolChars = (text.match(/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?\d]/g) || []).length;
-
-  // 计算空格、换行等空白字符
-  const whitespaceChars = (text.match(/\s/g) || []).length;
-
-  const totalChars = text.length;
-  const nonChineseChars = totalChars - chineseChars;
-
-  let estimatedTokens = 0;
-
-  // 根据文本类型使用不同的估算逻辑
-  switch (textType) {
-    case "image_prompt":
-      estimatedTokens = Math.ceil(chineseChars * 0.6) + Math.ceil(nonChineseChars / 5);
-      break;
-
-    case "code":
-      estimatedTokens = Math.ceil(chineseChars * 0.7) + Math.ceil((nonChineseChars - codeChars) / 4) + Math.ceil(codeChars / 6);
-      break;
-
-    case "completion":
-      estimatedTokens = Math.ceil(chineseChars * 0.65) + Math.ceil(nonChineseChars / 3.5);
-      if (symbolChars > totalChars * 0.3) {
-        estimatedTokens = Math.ceil(estimatedTokens * 1.1);
-      }
-      break;
-
-    case "normal":
-    default:
-      let baseEstimate = Math.ceil(chineseChars * 0.7) + Math.ceil((nonChineseChars - codeChars) / 4);
-
-      if (codeChars > 0) {
-        baseEstimate += Math.ceil(codeChars / 5.5);
-      }
-
-      if (whitespaceChars > totalChars * 0.2) {
-        baseEstimate = Math.ceil(baseEstimate * 0.95);
-      }
-
-      estimatedTokens = baseEstimate;
-      break;
-  }
-
-  // 添加消息格式开销
-  if (isChatMessage) {
-    let messageOverhead = 4;
-    if (totalChars > 1000) {
-      messageOverhead = 3;
-    } else if (totalChars < 20) {
-      messageOverhead = 5;
-    }
-
-    estimatedTokens += messageOverhead;
-  }
-
-  return Math.max(1, Math.round(estimatedTokens)); // 确保至少返回1个token
+  const nonChineseChars = text.length - chineseChars;
+  let tokens = Math.ceil(chineseChars * 0.7) + Math.ceil(nonChineseChars / 4);
+  if (isChatMessage) tokens += 4;
+  return Math.max(1, Math.round(tokens));
 }
 
-// ========== JavaScript 字符串转义 ==========
-/**
- * Escape special characters for safe JavaScript string interpolation
- * 将字符串转义为可在 JavaScript 字符串字面量中安全使用的格式
- *
- * @param {string} str - 要转义的字符串
- * @returns {string} 转义后的字符串，可安全用于 JS 上下文
- */
-export function escapeJsString(str) {
-  if (!str) return '';
-  return str
-    .replace(/\\/g, '\\\\')      // 先转义反斜杠（必须最先处理）
-    .replace(/'/g, "\\'")        // 转义单引号
-    .replace(/"/g, '\\"')        // 转义双引号
-    .replace(/\n/g, '\\n')       // 转义换行符
-    .replace(/\r/g, '\\r')       // 转义回车符
-    .replace(/\t/g, '\\t')       // 转义制表符
-    .replace(/</g, '\\x3c')      // 转义小于号（辅助防止 HTML 注入）
-    .replace(/>/g, '\\x3e');     // 转义大于号（辅助防止 HTML 注入）
+export function formatRelativeTime(timestamp) {
+  if (!timestamp) return "从未";
+  const diff = Date.now() - new Date(timestamp).getTime();
+  const seconds = Math.floor(diff / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (seconds < 60) return `${Math.max(0, seconds)}秒前`;
+  if (minutes < 60) return `${minutes}分钟前`;
+  if (hours < 24) return `${hours}小时前`;
+  return `${days}天前`;
+}
+
+export function formatNumber(num) {
+  if (num === null || num === undefined) return "0";
+  return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+export function validateRequiredFields(obj, requiredFields) {
+  const missing = requiredFields.filter(
+    field => obj[field] === undefined || obj[field] === null || obj[field] === ''
+  );
+  return { valid: missing.length === 0, missing };
 }

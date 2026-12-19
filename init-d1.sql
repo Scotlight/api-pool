@@ -1,47 +1,76 @@
 -- =====================================================
--- Gemini API 多池管理系统 - D1 数据库初始化脚本
+-- Gemini API 多池管理系统 v4.0 - D1 数据库初始化脚本
 -- =====================================================
--- 
--- 注意：此文件仅供参考！
--- 系统会在首次运行时自动创建所需的表和索引
--- 无需手动执行此 SQL 文件
+-- 注意：Worker 冷启动时会自动执行 CREATE TABLE IF NOT EXISTS，
+-- 一般无需手动执行；如需手工预初始化可运行：
+--   wrangler d1 execute gemini-pool-db --remote --file=init-d1.sql
 -- =====================================================
 
--- 创建池配置表
 CREATE TABLE IF NOT EXISTS pools (
-  id TEXT PRIMARY KEY,                -- 池 ID (pool-xxxxx-xxxxxx)
-  config TEXT NOT NULL,               -- 池配置 JSON
-  created_at INTEGER NOT NULL,        -- 创建时间戳
-  updated_at INTEGER NOT NULL         -- 更新时间戳
+  id TEXT PRIMARY KEY,
+  config TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
 );
 
--- 创建 Auth Key 映射表
 CREATE TABLE IF NOT EXISTS auth_mappings (
-  auth_key TEXT PRIMARY KEY,          -- Auth Key (sk-pool-xxxxxxxxxx)
-  pool_id TEXT NOT NULL,              -- 对应的池 ID
-  created_at INTEGER NOT NULL         -- 创建时间戳
-);
-
--- 创建索引以提高查询性能
-CREATE INDEX IF NOT EXISTS idx_pools_updated 
-ON pools(updated_at DESC);
-
-CREATE INDEX IF NOT EXISTS idx_auth_pool 
-ON auth_mappings(pool_id);
-
--- 创建池统计表（可选，用于存储历史统计数据）
-CREATE TABLE IF NOT EXISTS pool_stats (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  auth_key TEXT PRIMARY KEY,
   pool_id TEXT NOT NULL,
-  timestamp INTEGER NOT NULL,
-  success BOOLEAN NOT NULL,
-  tokens INTEGER DEFAULT 0,
-  FOREIGN KEY (pool_id) REFERENCES pools(id) ON DELETE CASCADE
+  created_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_stats_pool_time 
-ON pool_stats(pool_id, timestamp DESC);
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
 
--- 插入测试数据（可选，用于验证）
--- INSERT INTO pools (id, config, created_at, updated_at) VALUES
--- ('test-pool-001', '{"id":"test-pool-001","name":"测试池","enabled":true}', 1704067200000, 1704067200000);
+-- 独立冷却状态表：按 (池, Key, 模型) 记录冷却截止时间；到期即自动恢复
+CREATE TABLE IF NOT EXISTS key_cooldowns (
+  pool_id TEXT NOT NULL,
+  key_id TEXT NOT NULL,
+  model TEXT NOT NULL,
+  status_code INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  cooldown_until INTEGER NOT NULL,
+  consecutive_errors INTEGER NOT NULL DEFAULT 1,
+  last_error TEXT DEFAULT '',
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (pool_id, key_id, model)
+);
+
+-- 原子统计表：每个 Key 的累计调用/成功/失败/429/5xx/Token
+CREATE TABLE IF NOT EXISTS key_stats (
+  pool_id TEXT NOT NULL,
+  key_id TEXT NOT NULL,
+  total_requests INTEGER NOT NULL DEFAULT 0,
+  success_requests INTEGER NOT NULL DEFAULT 0,
+  failed_requests INTEGER NOT NULL DEFAULT 0,
+  error_429_count INTEGER NOT NULL DEFAULT 0,
+  error_5xx_count INTEGER NOT NULL DEFAULT 0,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  total_tokens INTEGER NOT NULL DEFAULT 0,
+  last_used_at INTEGER,
+  last_status_code INTEGER,
+  last_error TEXT DEFAULT '',
+  PRIMARY KEY (pool_id, key_id)
+);
+
+-- 分钟级用量聚合桶：用于 RPM / TPM / RPD / TPD 计算
+CREATE TABLE IF NOT EXISTS usage_buckets (
+  pool_id TEXT NOT NULL,
+  bucket_minute INTEGER NOT NULL,
+  requests INTEGER NOT NULL DEFAULT 0,
+  success_requests INTEGER NOT NULL DEFAULT 0,
+  failed_requests INTEGER NOT NULL DEFAULT 0,
+  tokens INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (pool_id, bucket_minute)
+);
+
+CREATE INDEX IF NOT EXISTS idx_pools_updated ON pools(updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_auth_pool ON auth_mappings(pool_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_cooldowns_until ON key_cooldowns(cooldown_until);
+CREATE INDEX IF NOT EXISTS idx_cooldowns_pool ON key_cooldowns(pool_id);
+CREATE INDEX IF NOT EXISTS idx_usage_pool_minute ON usage_buckets(pool_id, bucket_minute DESC);

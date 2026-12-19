@@ -1,9 +1,8 @@
 // ==================== 池创建页面 ====================
-// 简化版：批量导入 Gemini Keys
+// 批量导入 Gemini Keys，创建后展示 Auth Key 与双协议接入地址
 
 export function generateCreatePoolHTML() {
-  return `
-<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
@@ -12,348 +11,496 @@ export function generateCreatePoolHTML() {
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: Arial, sans-serif;
-      background: #f5f5f5;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f4f6fb;
+      color: #1f2937;
       padding: 20px;
+      min-height: 100vh;
+    }
+    .page-wrap {
+      max-width: 840px;
+      margin: 0 auto;
     }
     .header {
       background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
       color: white;
-      padding: 30px;
-      border-radius: 12px;
-      margin-bottom: 30px;
-      box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+      padding: 28px 30px;
+      border-radius: 16px;
+      margin-bottom: 24px;
+      box-shadow: 0 10px 24px rgba(102, 126, 234, 0.3);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
     }
+    .header h1 { font-size: 1.85rem; margin-bottom: 6px; }
+    .header p { opacity: 0.92; font-size: 0.95rem; }
+    .nav-link {
+      background: rgba(255, 255, 255, 0.2);
+      color: white;
+      text-decoration: none;
+      padding: 9px 16px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      backdrop-filter: blur(8px);
+      transition: background 0.2s;
+    }
+    .nav-link:hover { background: rgba(255, 255, 255, 0.3); }
     .container {
-      max-width: 800px;
-      margin: 0 auto;
       background: white;
       padding: 30px;
-      border-radius: 12px;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+      border-radius: 16px;
+      box-shadow: 0 4px 16px rgba(17, 24, 39, 0.08);
+      border: 1px solid #e5e7eb;
     }
-    .form-group {
-      margin-bottom: 20px;
-    }
+    .form-group { margin-bottom: 20px; }
     label {
       display: block;
       margin-bottom: 8px;
-      font-weight: bold;
-      color: #333;
+      font-weight: 700;
+      color: #374151;
+      font-size: 0.95rem;
     }
     .help-text {
-      font-size: 13px;
-      color: #666;
-      margin-top: 4px;
+      font-size: 0.82rem;
+      color: #6b7280;
+      margin-top: 6px;
+      line-height: 1.45;
     }
-    input, textarea, select {
+    input[type="text"], textarea {
       width: 100%;
-      padding: 10px;
-      border: 1px solid #ddd;
-      border-radius: 6px;
+      padding: 11px 13px;
+      border: 1.5px solid #d1d5db;
+      border-radius: 10px;
       font-size: 14px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    input[type="text"]:focus, textarea:focus {
+      outline: none;
+      border-color: #667eea;
+      box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.16);
     }
     textarea {
       resize: vertical;
-      min-height: 60px;
+      min-height: 76px;
+      line-height: 1.5;
     }
-    .key-item {
-      border: 1px solid #ddd;
-      padding: 15px;
-      border-radius: 6px;
-      margin-bottom: 10px;
-      background: #f9f9f9;
-      position: relative;
-    }
-    .key-item .remove-btn {
-      position: absolute;
-      top: 10px;
-      right: 10px;
-      background: #f44336;
-      color: white;
-      border: none;
-      padding: 5px 10px;
-      border-radius: 4px;
-      cursor: pointer;
-      font-size: 12px;
-    }
-    .key-item .remove-btn:hover {
-      background: #d32f2f;
-    }
-    .btn {
-      padding: 12px 24px;
-      border: none;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 14px;
-      font-weight: bold;
-      transition: all 0.3s;
-    }
-    .btn-primary {
-      background: #4CAF50;
-      color: white;
-    }
-    .btn-primary:hover {
-      background: #3e8e41;
-    }
-    .btn-secondary {
-      background: #666;
-      color: white;
-      margin-left: 10px;
-    }
-    .btn-secondary:hover {
-      background: #555;
-    }
-    .btn-add {
-      background: #2196F3;
-      color: white;
-      margin-top: 10px;
-    }
-    .btn-add:hover {
-      background: #1976D2;
-    }
-    .success-message {
-      background: #d4edda;
-      border: 1px solid #c3e6cb;
-      color: #155724;
-      padding: 15px;
-      border-radius: 6px;
-      margin-bottom: 20px;
-      display: none;
-    }
-    .error-message {
-      background: #f8d7da;
-      border: 1px solid #f5c6cb;
-      color: #721c24;
-      padding: 15px;
-      border-radius: 6px;
-      margin-bottom: 20px;
-      display: none;
-    }
-    .loading {
-      text-align: center;
-      padding: 20px;
-      display: none;
-    }
-    .result-box {
-      background: #e3f2fd;
-      border: 1px solid #90caf9;
-      padding: 20px;
-      border-radius: 6px;
-      margin-top: 20px;
-      display: none;
-    }
-    .result-box h3 {
-      color: #1976d2;
-      margin-bottom: 15px;
-    }
-    .result-box code {
-      background: #fff;
-      padding: 3px 6px;
-      border-radius: 3px;
-      font-size: 13px;
-      word-break: break-all;
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     .checkbox-group {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
+      padding: 10px 14px;
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
     }
     .checkbox-group input[type="checkbox"] {
-      width: auto;
+      width: 18px;
+      height: 18px;
+      accent-color: #667eea;
+      cursor: pointer;
     }
-    .nav-link {
-      color: white;
+    .checkbox-group label {
+      margin: 0;
+      cursor: pointer;
+    }
+    .form-actions {
+      display: flex;
+      gap: 12px;
+      margin-top: 26px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      padding: 11px 22px;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 0.95rem;
+      font-weight: 600;
       text-decoration: none;
-      margin-left: 15px;
+      transition: all 0.2s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
     }
+    .btn-primary {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+    }
+    .btn-primary:hover { opacity: 0.94; transform: translateY(-1px); }
+    .btn-secondary {
+      background: #e5e7eb;
+      color: #374151;
+    }
+    .btn-secondary:hover { background: #d1d5db; }
+    .btn-copy {
+      background: #667eea;
+      color: white;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .btn-copy:hover { background: #5568d3; }
+    .error-message {
+      background: #fee2e2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+      padding: 13px 16px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+      display: none;
+      white-space: pre-line;
+      font-size: 0.9rem;
+    }
+    .loading {
+      text-align: center;
+      padding: 36px 20px;
+      color: #667eea;
+      font-weight: 600;
+      font-size: 1.05rem;
+      display: none;
+    }
+    .result-box {
+      background: #f0f4ff;
+      border: 1.5px solid #c7d2fe;
+      padding: 24px;
+      border-radius: 14px;
+      display: none;
+    }
+    .result-box h3 {
+      color: #4338ca;
+      margin-bottom: 16px;
+      font-size: 1.25rem;
+    }
+    .kv-row {
+      background: #ffffff;
+      border: 1px solid #e0e7ff;
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .kv-main {
+      min-width: 0;
+      flex: 1;
+    }
+    .kv-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #6b7280;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .kv-value {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9rem;
+      color: #1f2937;
+      word-break: break-all;
+    }
+    .endpoint-section {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid #c7d2fe;
+    }
+    .endpoint-section h4 {
+      color: #374151;
+      font-size: 0.95rem;
+      margin-bottom: 10px;
+    }
+    .warn-note {
+      background: #fef3c7;
+      border: 1px solid #fde68a;
+      color: #92400e;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 0.86rem;
+      margin: 14px 0 18px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #1f2937;
+      color: #fff;
+      padding: 11px 18px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+      opacity: 0;
+      transform: translateY(10px);
+      transition: all 0.25s;
+      pointer-events: none;
+      z-index: 9999;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.success { background: #059669; }
+    .toast.error { background: #dc2626; }
   </style>
 </head>
 <body>
-  <div class="header">
-    <h1>🎯 创建新池</h1>
-    <p>为你的项目配置独立的 Gemini API 池</p>
-    <a href="/admin" class="nav-link">← 返回管理后台</a>
-  </div>
-
-  <div class="container">
-    <div class="success-message" id="successMessage"></div>
-    <div class="error-message" id="errorMessage"></div>
-    <div class="loading" id="loading">⏳ 正在创建池...</div>
-
-    <form id="createPoolForm">
-      <!-- 基本信息 -->
-      <div class="form-group">
-        <label for="poolName">池名称 *</label>
-        <input type="text" id="poolName" required placeholder="例如：生产环境池">
-        <div class="help-text">为这个池起一个容易识别的名字</div>
+  <div class="page-wrap">
+    <div class="header">
+      <div>
+        <h1>🎯 创建新池</h1>
+        <p>批量导入 Gemini API Keys，创建独立认证的隔离池</p>
       </div>
+      <a href="/admin" class="nav-link">← 返回管理后台</a>
+    </div>
 
-      <div class="form-group">
-        <label for="poolDescription">池描述</label>
-        <textarea id="poolDescription" placeholder="例如：用于生产环境的 API 调用"></textarea>
-        <div class="help-text">可选：描述这个池的用途</div>
-      </div>
+    <div class="container">
+      <div class="error-message" id="errorMessage"></div>
+      <div class="loading" id="loading">⏳ 正在创建池...</div>
 
-      <!-- Gemini Keys 批量导入 -->
-      <div class="form-group">
-        <label for="geminiKeys">Gemini API Keys *（每行一个，支持批量导入）</label>
-        <textarea id="geminiKeys" required placeholder="每行输入一个 Gemini API Key，例如：&#10;AIzaSyABC123...&#10;AIzaSyDEF456...&#10;AIzaSyGHI789..." style="min-height: 150px; font-family: monospace;"></textarea>
-        <div class="help-text">每行输入一个 Gemini API Key，支持一次性导入多个</div>
-      </div>
-
-      <!-- 模型限制 -->
-      <div class="form-group">
-        <label for="allowedModels">允许的模型（可选）</label>
-        <textarea id="allowedModels" placeholder="留空表示允许所有模型，或者每行输入一个模型名，例如：&#10;gemini-2.5-pro-latest&#10;gemini-2.5-flash-latest"></textarea>
-        <div class="help-text">留空表示允许所有模型。如果要限制，每行输入一个模型名</div>
-      </div>
-
-      <!-- 启用状态 -->
-      <div class="form-group">
-        <div class="checkbox-group">
-          <input type="checkbox" id="poolEnabled" checked>
-          <label for="poolEnabled" style="margin: 0;">启用此池</label>
+      <form id="createPoolForm">
+        <div class="form-group">
+          <label for="poolName">池名称 *</label>
+          <input type="text" id="poolName" required placeholder="例如：生产环境池">
+          <div class="help-text">为这个池起一个容易识别的名字</div>
         </div>
-        <div class="help-text">取消勾选将创建禁用状态的池</div>
-      </div>
 
-      <!-- 按钮 -->
-      <div style="margin-top: 30px;">
-        <button type="submit" class="btn btn-primary">✓ 创建池</button>
-        <button type="button" class="btn btn-secondary" onclick="window.location.href='/admin'">取消</button>
-      </div>
-    </form>
+        <div class="form-group">
+          <label for="poolDescription">池描述</label>
+          <textarea id="poolDescription" placeholder="例如：用于生产环境的 OpenAI 兼容与 Gemini 原生透传调用"></textarea>
+          <div class="help-text">可选：描述这个池的用途</div>
+        </div>
 
-    <!-- 成功结果展示 -->
-    <div class="result-box" id="resultBox">
-      <h3>✓ 池创建成功！</h3>
-      <div style="margin-bottom: 10px;">
-        <strong>池 ID:</strong> <code id="resultPoolId"></code>
+        <div class="form-group">
+          <label for="geminiKeys">Gemini API Keys *（每行一个，支持批量导入）</label>
+          <textarea id="geminiKeys" class="mono" required placeholder="AIzaSyABC123...&#10;AIzaSyDEF456...&#10;AIzaSyGHI789..." style="min-height: 160px;"></textarea>
+          <div class="help-text">
+            每行输入一个 API Key（常见格式如 <code>AIzaSy...</code>），自动去除首尾空格与空行。允许长度 ≥ 20 且仅包含字母、数字、连字符 (-) 和下划线 (_)。
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="allowedModels">允许的模型（可选）</label>
+          <textarea id="allowedModels" class="mono" placeholder="留空表示允许所有模型，或每行输入一个模型名：&#10;gemini-2.5-pro&#10;gemini-2.5-flash"></textarea>
+          <div class="help-text">留空表示允许所有模型；填写后仅允许列表中的模型调用。</div>
+        </div>
+
+        <div class="form-group">
+          <div class="checkbox-group">
+            <input type="checkbox" id="poolEnabled" checked>
+            <label for="poolEnabled">启用此池</label>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">✓ 创建池</button>
+          <a href="/admin" class="btn btn-secondary">取消</a>
+        </div>
+      </form>
+
+      <div class="result-box" id="resultBox">
+        <h3>✓ 池创建成功！</h3>
+
+        <div class="kv-row">
+          <div class="kv-main">
+            <div class="kv-label">Pool ID</div>
+            <div class="kv-value" id="resultPoolId"></div>
+          </div>
+          <button type="button" class="btn-copy" id="copyPoolIdBtn">📋 复制</button>
+        </div>
+
+        <div class="kv-row">
+          <div class="kv-main">
+            <div class="kv-label">Auth Key（调用凭证）</div>
+            <div class="kv-value" id="resultAuthKey"></div>
+          </div>
+          <button type="button" class="btn-copy" id="copyAuthKeyBtn">📋 复制</button>
+        </div>
+
+        <div class="warn-note">
+          ⚠️ 请妥善保存 Auth Key，后续调用 OpenAI 兼容接口与原生 Gemini 透传接口均使用此密钥。
+        </div>
+
+        <div class="endpoint-section">
+          <h4>🔌 接入端点速查</h4>
+
+          <div class="kv-row">
+            <div class="kv-main">
+              <div class="kv-label">OpenAI 兼容接口（Authorization: Bearer &lt;Auth Key&gt;）</div>
+              <div class="kv-value" id="resultOpenAIEndpoint"></div>
+            </div>
+            <button type="button" class="btn-copy" id="copyOpenAIBtn">📋 复制</button>
+          </div>
+
+          <div class="kv-row">
+            <div class="kv-main">
+              <div class="kv-label">原生 Gemini 透传接口（x-goog-api-key: &lt;Auth Key&gt; 或 ?key=...）</div>
+              <div class="kv-value" id="resultGeminiEndpoint"></div>
+            </div>
+            <button type="button" class="btn-copy" id="copyGeminiBtn">📋 复制</button>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <a id="managePoolLink" href="/admin" class="btn btn-primary">📝 进入池详情管理</a>
+          <a href="/admin" class="btn btn-secondary">返回管理后台</a>
+        </div>
       </div>
-      <div style="margin-bottom: 10px;">
-        <strong>Auth Key:</strong> <code id="resultAuthKey"></code>
-      </div>
-      <div style="margin-bottom: 15px; color: #d32f2f;">
-        ⚠️ 请保存 Auth Key！这是调用 API 的密钥。
-      </div>
-      <button class="btn btn-primary" onclick="window.location.href='/admin'">返回管理后台</button>
     </div>
   </div>
 
+  <div class="toast" id="toast"></div>
+
   <script>
-    // 表单提交
-    document.getElementById('createPoolForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
+    const KEY_PATTERN = /^[a-zA-Z0-9\\-_]{20,}$/;
 
-      // 收集数据
-      const poolName = document.getElementById('poolName').value.trim();
-      const poolDescription = document.getElementById('poolDescription').value.trim();
-      const poolEnabled = document.getElementById('poolEnabled').checked;
+    function showToast(msg, type = 'success') {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = 'toast show ' + type;
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => { el.className = 'toast'; }, 2600);
+    }
 
-      // 收集 Gemini Keys（每行一个）
-      const keysText = document.getElementById('geminiKeys').value.trim();
-      const keyLines = keysText.split('\\n').map(line => line.trim()).filter(line => line);
-
-      // 验证
-      if (keyLines.length === 0) {
-        showError('请至少输入一个 Gemini API Key');
-        return;
+    function copyText(text, label) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          showToast('✓ 已复制 ' + label, 'success');
+        }).catch(() => fallbackCopy(text, label));
+      } else {
+        fallbackCopy(text, label);
       }
-      
-      // 验证所有 Key 格式
-      const invalidFormatKeys = keyLines.filter(key => !key.startsWith('AIza'));
-      if (invalidFormatKeys.length > 0) {
-        showError(\`发现 \${invalidFormatKeys.length} 个无效的 Key 格式！\\n\\nKey 必须以 AIza 开头。\\n\\n第一个无效 Key: \${invalidFormatKeys[0]}\`);
-        return;
-      }
-      
-      // 验证密钥中没有不支持的字符
-      const invalidCharKeys = keyLines.filter(key => !/^[a-zA-Z0-9\\-_]+$/.test(key));
-      if (invalidCharKeys.length > 0) {
-        showError(\`发现 \${invalidCharKeys.length} 个包含无效字符的 Key！\\n\\n密钥只能包含：\\n• 字母 (A-Z, a-z)\\n• 数字 (0-9)\\n• 连字符 (-) 和下划线 (_)\\n\\n第一个无效 Key: \${invalidCharKeys[0]}\`);
-        return;
-      }
+    }
 
-      // 构建 geminiKeys 数组（不需要名称）
-      const geminiKeys = keyLines.map(key => ({
-        key: key,
-        enabled: true,
-        weight: 1
-      }));
-
-      // 处理模型列表
-      const allowedModelsText = document.getElementById('allowedModels').value.trim();
-      const allowedModels = allowedModelsText
-        ? allowedModelsText.split('\\n').map(m => m.trim()).filter(m => m)
-        : [];
-
-      // 构建请求数据
-      const poolData = {
-        name: poolName,
-        description: poolDescription,
-        geminiKeys: geminiKeys,
-        allowedModels: allowedModels,
-        enabled: poolEnabled
-      };
-
-      console.log('提交的数据:', poolData);
-
-      // 显示加载状态
-      document.getElementById('loading').style.display = 'block';
-      document.getElementById('createPoolForm').style.display = 'none';
-      hideMessages();
-
+    function fallbackCopy(text, label) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
       try {
-        const response = await fetch('/api/pools', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(poolData)
-        });
-
-        const result = await response.json();
-        console.log('服务器响应:', result);
-
-        if (response.ok && result.success) {
-          // 显示成功结果
-          document.getElementById('resultPoolId').textContent = result.pool.id;
-          document.getElementById('resultAuthKey').textContent = result.pool.authKey;
-          document.getElementById('resultBox').style.display = 'block';
-          document.getElementById('loading').style.display = 'none';
-        } else {
-          throw new Error(result.message || result.error || '创建失败');
-        }
-      } catch (error) {
-        console.error('创建错误:', error);
-        document.getElementById('loading').style.display = 'none';
-        document.getElementById('createPoolForm').style.display = 'block';
-        showError('创建失败: ' + error.message);
+        document.execCommand('copy');
+        showToast('✓ 已复制 ' + label, 'success');
+      } catch (e) {
+        showToast('✗ 复制失败，请手动复制', 'error');
       }
-    });
+      document.body.removeChild(ta);
+    }
 
     function showError(message) {
       const errorEl = document.getElementById('errorMessage');
       errorEl.textContent = message;
       errorEl.style.display = 'block';
-      setTimeout(() => {
-        errorEl.style.display = 'none';
-      }, 5000);
     }
 
-    function showSuccess(message) {
-      const successEl = document.getElementById('successMessage');
-      successEl.textContent = message;
-      successEl.style.display = 'block';
+    function hideError() {
+      const errorEl = document.getElementById('errorMessage');
+      errorEl.style.display = 'none';
     }
 
-    function hideMessages() {
-      document.getElementById('errorMessage').style.display = 'none';
-      document.getElementById('successMessage').style.display = 'none';
-    }
+    document.getElementById('createPoolForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideError();
+
+      const poolName = document.getElementById('poolName').value.trim();
+      const poolDescription = document.getElementById('poolDescription').value.trim();
+      const poolEnabled = document.getElementById('poolEnabled').checked;
+
+      const keysText = document.getElementById('geminiKeys').value.trim();
+      const keyLines = keysText.split('\\n').map(line => line.trim()).filter(Boolean);
+
+      if (!poolName) {
+        showError('请输入池名称');
+        return;
+      }
+
+      if (keyLines.length === 0) {
+        showError('请至少输入一个 Gemini API Key');
+        return;
+      }
+
+      const invalidKeys = keyLines.filter(key => !KEY_PATTERN.test(key));
+      if (invalidKeys.length > 0) {
+        showError(
+          '发现 ' + invalidKeys.length + ' 个格式无效的 Key！\\n\\n' +
+          'Key 需至少 20 位，且仅包含字母 (A-Z, a-z)、数字 (0-9)、连字符 (-) 和下划线 (_)。\\n\\n' +
+          '第一个无效 Key: ' + invalidKeys[0]
+        );
+        return;
+      }
+
+      const geminiKeys = keyLines.map(key => ({
+        key,
+        enabled: true,
+        weight: 1
+      }));
+
+      const allowedModelsText = document.getElementById('allowedModels').value.trim();
+      const allowedModels = allowedModelsText
+        ? allowedModelsText.split('\\n').map(m => m.trim()).filter(Boolean)
+        : [];
+
+      const poolData = {
+        name: poolName,
+        description: poolDescription,
+        geminiKeys,
+        allowedModels,
+        enabled: poolEnabled
+      };
+
+      document.getElementById('loading').style.display = 'block';
+      document.getElementById('createPoolForm').style.display = 'none';
+
+      try {
+        const response = await fetch('/api/pools', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(poolData)
+        });
+
+        const result = await response.json().catch(() => ({}));
+
+        if (response.ok && result.success && result.pool) {
+          const origin = window.location.origin;
+          const poolId = String(result.pool.id || result.pool.poolId || '');
+          const authKey = String(result.pool.authKey || '');
+          const openAiUrl = origin + '/v1/chat/completions';
+          const geminiUrl = origin + '/v1beta/models/gemini-2.5-flash:generateContent';
+
+          document.getElementById('resultPoolId').textContent = poolId;
+          document.getElementById('resultAuthKey').textContent = authKey;
+          document.getElementById('resultOpenAIEndpoint').textContent = openAiUrl;
+          document.getElementById('resultGeminiEndpoint').textContent = geminiUrl;
+          document.getElementById('managePoolLink').setAttribute('href', '/admin/pools/' + encodeURIComponent(poolId));
+
+          document.getElementById('copyPoolIdBtn').onclick = () => copyText(poolId, 'Pool ID');
+          document.getElementById('copyAuthKeyBtn').onclick = () => copyText(authKey, 'Auth Key');
+          document.getElementById('copyOpenAIBtn').onclick = () => copyText(openAiUrl, 'OpenAI 兼容接口');
+          document.getElementById('copyGeminiBtn').onclick = () => copyText(geminiUrl, '原生 Gemini 透传接口');
+
+          document.getElementById('loading').style.display = 'none';
+          document.getElementById('resultBox').style.display = 'block';
+        } else {
+          const detail = Array.isArray(result.errors) ? result.errors.join('；') : '';
+          throw new Error(detail || result.message || result.error || '创建失败');
+        }
+      } catch (error) {
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('createPoolForm').style.display = 'block';
+        showError('创建失败: ' + error.message);
+      }
+    });
   </script>
 </body>
-</html>
-  `;
+</html>`;
 }

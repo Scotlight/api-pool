@@ -1,0 +1,13 @@
+{
+  "name": "gemini-api-pool",
+  "version": "4.0.0",
+  "description": "Cloudflare Workers + D1 multi-pool Gemini API gateway with auto failover, daily Pacific-midnight quota reset, OpenAI compatibility, and native Gemini passthrough",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy",
+    "dry-run": "npx wrangler deploy --dry-run --outdir dist",
+    "test": "node tests/run-tests.mjs"
+  }
+}

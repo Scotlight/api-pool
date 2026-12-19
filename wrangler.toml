@@ -1,24 +1,28 @@
 name = "gemini-api-pool"
-main = "worker_d1.js"
-compatibility_date = "2024-01-01"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
 
 # ============================================
-# D1 数据库绑定配置
+# D1 数据库绑定配置（原生 ES Modules 多模块直接部署）
 # ============================================
 # 1. 创建 D1 数据库: wrangler d1 create gemini-pool-db
-# 2. 从输出中获取 database_id 并替换下方的值
+# 2. 替换下方 database_id（如沿用旧库，表会自动增量初始化）
 # 3. 设置管理员密码: wrangler secret put ADMIN_PASSWORD
 # 4. 部署: wrangler deploy
-# 注意: 数据库表会在首次运行时自动初始化
 # ============================================
 
 [[d1_databases]]
 binding = "DB"
 database_name = "gemini-pool-db"
-database_id = "3ab37eec-cb10-4bbc-9327-3ffed0d0aa34"  # 请替换为您的 D1 Database ID
+database_id = "3ab37eec-cb10-4bbc-9327-3ffed0d0aa34"
+
+# 可选运行参数（不填则使用内置默认值）
+[vars]
+MAX_RETRIES = "8"
+RPM_COOLDOWN_MS = "60000"
+SERVER_ERROR_COOLDOWN_MS = "30000"
 
 # 环境变量说明：
 # ADMIN_PASSWORD 必须通过以下方式设置（不能直接写在这里）：
-# 1. Cloudflare Dashboard: Workers → Settings → Variables → Add variable (选择"加密")
+# 1. Cloudflare Dashboard: Workers → Settings → Variables → Add variable (Secret)
 # 2. CLI 命令: wrangler secret put ADMIN_PASSWORD
-
