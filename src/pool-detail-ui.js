@@ -730,7 +730,7 @@ export function generatePoolDetailHTML(poolId) {
             <div class="form-grid">
               <div>
                 <label class="field-label" for="newKeyValue">Gemini API Key</label>
-                <input type="text" id="newKeyValue" class="input mono" placeholder="AIzaSy..." required>
+                <input type="text" id="newKeyValue" class="input mono" placeholder="AIzaSy... 或 AQ...." required>
               </div>
               <div>
                 <label class="field-label" for="newKeyName">备注名（可选）</label>
@@ -759,7 +759,7 @@ export function generatePoolDetailHTML(poolId) {
               <label class="field-label" for="batchKeysInput" style="margin: 0;">每行一个 API Key</label>
               <span style="font-size: 13px; color: var(--ink-muted);" id="batchKeyCount">0 个 Key</span>
             </div>
-            <textarea id="batchKeysInput" class="textarea mono" placeholder="AIzaSy...&#10;AIzaSy..." style="min-height: 130px;" required></textarea>
+            <textarea id="batchKeysInput" class="textarea mono" placeholder="AIzaSy...&#10;AQ.Ab8RN6..." style="min-height: 130px;" required></textarea>
             <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 12px;">
               <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-secondary);">
                 默认权重
@@ -822,7 +822,7 @@ export function generatePoolDetailHTML(poolId) {
 
   <script>
     const POOL_ID = '${escapeJsString(poolId)}';
-    const KEY_PATTERN = /^[a-zA-Z0-9\\-_]{20,}$/;
+    const KEY_PATTERN = /^[a-zA-Z0-9\\-_.]{20,}$/;
     const COPY_ICON = ${JSON.stringify(ICONS.copy)};
     const REFRESH_ICON = ${JSON.stringify(ICONS.refresh)};
     const TRASH_ICON = ${JSON.stringify(ICONS.trash)};
@@ -1550,7 +1550,7 @@ export function generatePoolDetailHTML(poolId) {
       const weight = parseInt(document.getElementById('newKeyWeight').value, 10) || 1;
       const enabled = document.getElementById('newKeyEnabled').checked;
       if (!KEY_PATTERN.test(keyStr)) {
-        alert('Key 格式无效（需至少 20 位字母/数字/-/_）。');
+        alert('Key 格式无效（需至少 20 位字母/数字/./-/_）。');
         return;
       }
       const nextKeys = stripForUpdate(poolData.geminiKeys);

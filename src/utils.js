@@ -174,7 +174,7 @@ export function isValidApiKey(key) {
   if (!key || typeof key !== 'string') return false;
   const trimmed = key.trim();
   if (trimmed.startsWith('sk-pool-')) return trimmed.length > 15;
-  return /^[a-zA-Z0-9\-_]{20,}$/.test(trimmed);
+  return /^[a-zA-Z0-9\-_.]{20,}$/.test(trimmed);
 }
 
 export function normalizeModelName(model) {

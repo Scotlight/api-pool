@@ -283,8 +283,8 @@ export function generateCreatePoolHTML() {
               <label class="field-label" for="geminiKeys">Gemini API Keys *（每行一个）</label>
               <span class="field-counter" id="keyCounter">0 个 Key</span>
             </div>
-            <textarea class="textarea mono" id="geminiKeys" required placeholder="AIzaSy...&#10;AIzaSy...&#10;AIzaSy..." style="min-height: 170px;"></textarea>
-            <p class="field-help">自动忽略空行与首尾空格；允许长度不少于 20 位且仅包含字母、数字、连字符 (-) 和下划线 (_)。</p>
+            <textarea class="textarea mono" id="geminiKeys" required placeholder="AIzaSy...&#10;AQ.Ab8RN6..." style="min-height: 170px;"></textarea>
+            <p class="field-help">自动忽略空行与首尾空格；兼容 AIzaSy... 和新版 AQ.... 等格式（允许字母、数字、点 .、连字符 -、下划线 _，长度 ≥ 20）。</p>
           </div>
         </div>
 
@@ -389,7 +389,7 @@ export function generateCreatePoolHTML() {
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
-    const KEY_PATTERN = /^[a-zA-Z0-9\\-_]{20,}$/;
+    const KEY_PATTERN = /^[a-zA-Z0-9\\-_.]{20,}$/;
     ${THEME_TOGGLE_JS}
 
     function showToast(msg, type = 'success') {
@@ -474,7 +474,7 @@ export function generateCreatePoolHTML() {
 
       const invalidKeys = keyLines.filter((k) => !KEY_PATTERN.test(k));
       if (invalidKeys.length > 0) {
-        showError('发现 ' + invalidKeys.length + ' 个格式无效的 Key（需至少 20 位字母/数字/-/_）：\\n' + invalidKeys[0]);
+        showError('发现 ' + invalidKeys.length + ' 个格式无效的 Key（需至少 20 位字母/数字/./-/_）：\\n' + invalidKeys[0]);
         return;
       }
 
